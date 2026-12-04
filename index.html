@@ -31,7 +31,39 @@
     #title .scores b { color: #ffe066; }
     #title .start { margin-top: 18px; font-size: clamp(18px, 3.4vw, 26px); font-weight: 700; animation: blink 1.2s infinite; }
     #title .how { margin-top: 10px; font-size: clamp(11px, 2vw, 14px); color: #c9c3e6; max-width: 640px; line-height: 1.6; }
-    #title.hidden, #shop.hidden, #hud.hidden { display: none; }
+    #title.hidden, #shop.hidden, #hud.hidden, #rankIn.hidden, #ranking.hidden { display: none; }
+    #title .btnRow { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    #title .rankBtn {
+      margin-top: 10px; font-size: clamp(16px, 3vw, 22px); font-weight: 800; color: #fff;
+      background: linear-gradient(#7c6cf0, #4b3bc4); border: 0; border-radius: 999px; padding: 10px 26px;
+      box-shadow: 0 4px 0 #2e2385, 0 8px 16px rgba(0,0,0,.35);
+    }
+    .panel {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 10px; padding: 12px; background: rgba(20, 16, 40, .96); z-index: 6; text-align: center;
+    }
+    .panel h2 { margin: 0; font-size: clamp(24px, 5vw, 40px); color: #ffe066; text-shadow: 0 3px 0 #c2410c; }
+    .panel .big { font-size: clamp(20px, 4vw, 30px); font-weight: 900; }
+    .panel input {
+      font-size: 20px; padding: 8px 14px; border-radius: 12px; border: 3px solid #ffe066; width: min(70vw, 280px);
+      text-align: center; font-family: inherit; -webkit-user-select: text; user-select: text;
+    }
+    .panel .ok {
+      font-size: 20px; font-weight: 800; padding: 10px 34px; border-radius: 999px; border: 0; color: #3a2400;
+      background: linear-gradient(#ffe98a, #ffb627); box-shadow: 0 4px 0 #b86e00;
+    }
+    .panel .back {
+      font-size: 18px; font-weight: 800; padding: 8px 30px; border-radius: 999px; border: 2px solid #fff;
+      background: transparent; color: #fff;
+    }
+    #rankTable { border-collapse: collapse; font-size: clamp(13px, 2.4vw, 18px); min-width: min(90vw, 460px); }
+    #rankTable td { padding: 3px 10px; border-bottom: 1px solid rgba(255,255,255,.12); }
+    #rankTable td.no { color: #ffe066; font-weight: 900; text-align: right; }
+    #rankTable td.sc { font-weight: 900; text-align: right; }
+    #rankTable td.nm { text-align: left; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rankTable td.dt { color: #c9c3e6; font-size: .85em; text-align: right; }
+    #rankTable tr.me td { background: rgba(255, 224, 102, .22); }
+    #rankEmpty { color: #c9c3e6; }
     button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
     #title .shopBtn {
       margin-top: 10px; font-size: clamp(16px, 3vw, 22px); font-weight: 800; color: #3a2400;
@@ -89,6 +121,11 @@
       .card .text { min-height: 0; }
       #shopMsg { min-height: 1em; font-size: 13px; }
       #shopBack { font-size: 16px; padding: 5px 26px; }
+      .panel { gap: 5px; padding: 6px; }
+      .panel h2 { font-size: 22px; }
+      #rankTable { font-size: 13px; }
+      #rankTable td { padding: 1px 10px; }
+      .panel .back { font-size: 16px; padding: 4px 26px; }
     }
     .itemBtn.active { border-color: #ffe066; box-shadow: 0 0 14px #ffe066; }
     @keyframes blink { 50% { opacity: .3; } }
@@ -103,7 +140,10 @@
       <span id="lastScore"></span>
       <span>ハイスコア <b id="bestScore">0</b></span>
     </div>
-    <button class="shopBtn" id="shopBtn">🛒 お店（★ <span id="titleStars">0</span>）</button>
+    <div class="btnRow">
+      <button class="shopBtn" id="shopBtn">🛒 お店（★ <span id="titleStars">0</span>）</button>
+      <button class="rankBtn" id="rankBtn">🏆 ランキング</button>
+    </div>
     <div class="bag" id="bagText"></div>
     <div class="start" id="startText"></div>
     <div class="how" id="howText"></div>
@@ -114,6 +154,19 @@
     <div id="cards"></div>
     <div id="shopMsg"></div>
     <button id="shopBack">戻る</button>
+  </div>
+  <div id="rankIn" class="panel hidden">
+    <h2>🏆 ランクイン！</h2>
+    <div class="big"><span id="rankInPlace"></span>位　<span id="rankInScore"></span> 点</div>
+    <div>名前を入れてね（入れなくてもいいよ）</div>
+    <input id="rankName" type="text" maxlength="10" autocomplete="off" enterkeyhint="done" placeholder="ななし">
+    <button class="ok" id="rankOk">登録</button>
+  </div>
+  <div id="ranking" class="panel hidden">
+    <h2>🏆 ランキング</h2>
+    <table id="rankTable"></table>
+    <div id="rankEmpty">まだ記録が無いよ。走ってみよう！</div>
+    <button class="back" id="rankBack">戻る</button>
   </div>
   <div id="hud" class="hidden">
     <div id="hudStars">★ 0</div>

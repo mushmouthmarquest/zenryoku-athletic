@@ -653,7 +653,10 @@ function backToTitle() {
   G.last = G.score;
   if (G.score > G.best) { G.best = G.score; saveBest(G.best); }
   G.titleLock = 0.6; // 死んだ直後のタップで、すぐ始まらないように
+  G.lastRankId = null;
   showTitle();
+  const place = rankPlace(G.score);
+  if (place) openRankIn(place, G.score);
 }
 
 // ================= 操作 =================
@@ -692,7 +695,7 @@ let touchStart = null;
 window.addEventListener('touchstart', (e) => {
   e.preventDefault();
   const t = e.changedTouches[0];
-  if (G.state === 'title') { if (G.titleLock <= 0 && !shopOpen) startRun(); return; }
+  if (G.state === 'title') { if (G.titleLock <= 0 && !panelOpen()) startRun(); return; }
   touchStart = { id: t.identifier, x: t.clientX, y: t.clientY, swiped: false };
   jump();
 }, { passive: false });
@@ -715,14 +718,14 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 // パソコン用
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (G.state === 'title' && ['Space', 'Enter', 'ArrowUp'].includes(e.code)) { if (G.titleLock <= 0 && !shopOpen) startRun(); return; }
+  if (G.state === 'title' && ['Space', 'Enter', 'ArrowUp'].includes(e.code)) { if (G.titleLock <= 0 && !panelOpen()) startRun(); return; }
   if (e.code === 'Space' || e.code === 'ArrowUp') jump();
   if (e.code === 'ArrowDown') slide();
   if (e.code === 'KeyR') useRocket();
   if (e.code === 'KeyM') useMagnet();
 });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'ArrowUp') release(); });
-window.addEventListener('mousedown', () => { if (G.state === 'title' && G.titleLock <= 0 && !shopOpen) startRun(); });
+window.addEventListener('mousedown', () => { if (G.state === 'title' && G.titleLock <= 0 && !panelOpen()) startRun(); });
 
 // お店のボタンやアイテムのボタンを押した時は、ジャンプやスタートにしない
 function guard(el) {
@@ -1008,6 +1011,91 @@ guard(shopBtn); guard(shopEl);
 shopBtn.addEventListener('click', openShop);
 document.getElementById('shopBack').addEventListener('click', closeShop);
 
+// ================= ランキング（この端末のブラウザの中だけ・トップ 10） =================
+const RANK_MAX = 10;
+function loadRanking() {
+  try {
+    const list = JSON.parse(localStorage.getItem('run.ranking') || '[]');
+    return Array.isArray(list) ? list.filter((r) => r && Number.isFinite(r.score)) : [];
+  } catch { return []; }
+}
+function saveRanking() { try { localStorage.setItem('run.ranking', JSON.stringify(ranking)); } catch { /* 保存できなくても遊べる */ } }
+function loadName() { try { return localStorage.getItem('run.name') || ''; } catch { return ''; } }
+function saveName(v) { try { localStorage.setItem('run.name', v); } catch { /* 保存できなくても遊べる */ } }
+const ranking = loadRanking();
+
+// その点数が何位に入るか（入らなければ 0）。同じ点数なら先に出した人が上
+function rankPlace(score) {
+  if (score <= 0) return 0;
+  const place = ranking.filter((r) => r.score >= score).length + 1;
+  return place <= RANK_MAX ? place : 0;
+}
+
+const rankInEl = document.getElementById('rankIn');
+const rankingEl = document.getElementById('ranking');
+const rankName = document.getElementById('rankName');
+let pendingScore = 0;
+
+function panelOpen() { return shopOpen || !rankInEl.classList.contains('hidden') || !rankingEl.classList.contains('hidden'); }
+
+function openRankIn(place, score) {
+  pendingScore = score;
+  document.getElementById('rankInPlace').textContent = String(place);
+  document.getElementById('rankInScore').textContent = String(score);
+  rankName.value = loadName();
+  rankInEl.classList.remove('hidden');
+}
+
+function registerRank() {
+  if (!pendingScore) return;
+  const name = rankName.value.trim().slice(0, 10);
+  saveName(name);
+  const now = Date.now();
+  const id = `${now}-${Math.random().toString(36).slice(2, 8)}`; // 同じ時刻でも重ならない印
+  ranking.push({ score: pendingScore, name, date: now, id });
+  ranking.sort((a, b) => b.score - a.score || a.date - b.date);
+  ranking.length = Math.min(ranking.length, RANK_MAX);
+  saveRanking();
+  pendingScore = 0;
+  G.lastRankId = id;
+  rankName.blur();
+  rankInEl.classList.add('hidden');
+  sfx.buy();
+  openRanking();
+}
+
+function fmtDate(ms) {
+  const d = new Date(ms);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+function openRanking() {
+  const table = document.getElementById('rankTable');
+  table.replaceChildren();
+  ranking.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    if (r.id === G.lastRankId) tr.className = 'me';
+    const cells = [['no', `${i + 1}位`], ['sc', String(r.score)], ['nm', r.name || 'ななし'], ['dt', fmtDate(r.date)]];
+    for (const [cls, text] of cells) {
+      const td = document.createElement('td');
+      td.className = cls; td.textContent = text; // 名前は文字として出す（HTML にしない）
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  });
+  document.getElementById('rankEmpty').style.display = ranking.length ? 'none' : '';
+  rankingEl.classList.remove('hidden');
+}
+function closeRanking() { rankingEl.classList.add('hidden'); G.titleLock = 0.3; }
+
+const rankBtn = document.getElementById('rankBtn');
+guard(rankBtn); guard(rankInEl); guard(rankingEl);
+rankBtn.addEventListener('click', () => { audioStart(); G.lastRankId = null; openRanking(); });
+document.getElementById('rankOk').addEventListener('click', registerRank);
+document.getElementById('rankBack').addEventListener('click', closeRanking);
+rankName.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) registerRank(); });
+
 // ================= 走っている時の星の数とアイテムのボタン =================
 const hudEl = document.getElementById('hud');
 const hudStars = document.getElementById('hudStars');
@@ -1043,7 +1131,7 @@ requestAnimationFrame(loop);
 // 確認用：ブラウザのコンソールから様子を見たり、1 コマずつ進めたりできる
 window.run = {
   G, p, step, draw, jump, release, slide, startRun, nextGap, makeObstacle, obstacleRects,
-  bag, useRocket, useMagnet, buy, ITEMS, openShop, closeShop,
+  bag, useRocket, useMagnet, buy, ITEMS, openShop, closeShop, ranking, registerRank, openRanking, closeRanking, rankPlace, die,
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
 };
