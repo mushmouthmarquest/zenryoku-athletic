@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1c1830">
+  <title>全力アスレチック</title>
+  <style>
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: #1c1830; color: #fff;
+      font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      touch-action: none; overscroll-behavior: none;
+      -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    }
+    canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+    #title {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 10px; text-align: center; padding: 0 16px; background: rgba(20, 16, 40, .55);
+    }
+    #title h1 {
+      margin: 0; font-size: clamp(32px, 8vw, 64px); font-weight: 900; letter-spacing: .05em;
+      color: #ffe066; text-shadow: 0 4px 0 #c2410c, 0 8px 18px rgba(0,0,0,.5);
+      transform: skewX(-8deg);
+    }
+    #title .sub { font-size: clamp(14px, 2.6vw, 20px); color: #fde7d9; }
+    #title .scores { margin-top: 8px; font-size: clamp(15px, 3vw, 22px); display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; }
+    #title .scores b { color: #ffe066; }
+    #title .start { margin-top: 18px; font-size: clamp(18px, 3.4vw, 26px); font-weight: 700; animation: blink 1.2s infinite; }
+    #title .how { margin-top: 10px; font-size: clamp(11px, 2vw, 14px); color: #c9c3e6; max-width: 640px; line-height: 1.6; }
+    #title.hidden, #shop.hidden, #hud.hidden { display: none; }
+    button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+    #title .shopBtn {
+      margin-top: 10px; font-size: clamp(16px, 3vw, 22px); font-weight: 800; color: #3a2400;
+      background: linear-gradient(#ffe98a, #ffb627); border: 0; border-radius: 999px; padding: 10px 26px;
+      box-shadow: 0 4px 0 #b86e00, 0 8px 16px rgba(0,0,0,.35);
+    }
+    #title .bag { font-size: clamp(13px, 2.4vw, 17px); color: #fde7d9; min-height: 1em; }
+    #shop {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 12px; background: rgba(20, 16, 40, .96); z-index: 5;
+    }
+    #shop h2 { margin: 0; font-size: clamp(24px, 5vw, 40px); color: #ffe066; text-shadow: 0 3px 0 #c2410c; }
+    #shop .wallet { font-size: clamp(18px, 3.4vw, 26px); font-weight: 800; }
+    #shop .wallet b { color: #ffe066; }
+    #cards { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    .card {
+      width: clamp(150px, 24vw, 210px); padding: 10px 10px 12px; border: 3px solid #ffe066; border-radius: 16px;
+      background: linear-gradient(#3b3170, #241d4d); color: #fff; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    }
+    .card .icon { font-size: clamp(30px, 6vw, 46px); line-height: 1.1; }
+    .card .name { font-size: clamp(16px, 2.8vw, 20px); font-weight: 800; }
+    .card .text { font-size: clamp(11px, 1.8vw, 13px); color: #d8d2f5; line-height: 1.4; min-height: 2.8em; }
+    .card .price { font-size: clamp(16px, 2.8vw, 20px); font-weight: 900; color: #ffe066; }
+    .card .have { font-size: 12px; color: #c9c3e6; }
+    .card.cant { border-color: #666; filter: grayscale(.8) brightness(.75); }
+    .card.bought { animation: pop .3s; }
+    @keyframes pop { 50% { transform: scale(1.1); } }
+    #shopMsg { min-height: 1.2em; font-size: 15px; color: #ffe066; }
+    #shopBack {
+      font-size: 18px; font-weight: 800; padding: 8px 30px; border-radius: 999px; border: 2px solid #fff;
+      background: transparent; color: #fff;
+    }
+    #hud {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 3;
+    }
+    #hudStars { font-size: 24px; font-weight: 900; color: #ffe066; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 6px rgba(0,0,0,.4); }
+    #hudStars.got { animation: pop .25s; }
+    .itemBtn {
+      width: 64px; height: 64px; border-radius: 16px; border: 3px solid rgba(255,255,255,.85);
+      background: rgba(30, 24, 70, .6); color: #fff; font-size: 30px; position: relative; padding: 0;
+    }
+    .itemBtn span {
+      position: absolute; right: -6px; bottom: -6px; font-size: 13px; font-weight: 900; background: #ff3d3d;
+      border-radius: 999px; min-width: 22px; height: 22px; line-height: 22px;
+    }
+    .itemBtn.off { display: none; }
+    /* スマホの横向きなど、背の低い画面ではお店をつめる */
+    @media (max-height: 480px) {
+      #shop { gap: 6px; padding: 6px; }
+      #shop h2 { font-size: 22px; }
+      #shop .wallet { font-size: 17px; }
+      .card { padding: 6px 8px 8px; gap: 2px; border-radius: 12px; }
+      .card .icon { font-size: 28px; }
+      .card .text { min-height: 0; }
+      #shopMsg { min-height: 1em; font-size: 13px; }
+      #shopBack { font-size: 16px; padding: 5px 26px; }
+    }
+    .itemBtn.active { border-color: #ffe066; box-shadow: 0 0 14px #ffe066; }
+    @keyframes blink { 50% { opacity: .3; } }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="title">
+    <h1 id="titleText"></h1>
+    <div class="sub" id="subText"></div>
+    <div class="scores">
+      <span id="lastScore"></span>
+      <span>ハイスコア <b id="bestScore">0</b></span>
+    </div>
+    <button class="shopBtn" id="shopBtn">🛒 お店（★ <span id="titleStars">0</span>）</button>
+    <div class="bag" id="bagText"></div>
+    <div class="start" id="startText"></div>
+    <div class="how" id="howText"></div>
+  </div>
+  <div id="shop" class="hidden">
+    <h2>お店</h2>
+    <div class="wallet">持っている星 ★ <b id="shopStars">0</b></div>
+    <div id="cards"></div>
+    <div id="shopMsg"></div>
+    <button id="shopBack">戻る</button>
+  </div>
+  <div id="hud" class="hidden">
+    <div id="hudStars">★ 0</div>
+    <button class="itemBtn off" id="btnRocket">🚀<span>0</span></button>
+    <button class="itemBtn off" id="btnMagnet">🧲<span>0</span></button>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
