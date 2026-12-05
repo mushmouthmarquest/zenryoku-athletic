@@ -1,5 +1,7 @@
 // 全力アスレチック：横スクロールで走って、障害物をよけるゲーム。
 import { settings } from './settings.js';
+import { SKINS, skinById, drawRunnerSkin, skinTrail, quietFeet } from './skins.js';
+import { MEDALS } from './medals.js';
 
 // ================= 画面の大きさ =================
 // ゲームの中の「高さ」はいつも 360。画面に合わせて拡大する。
@@ -49,7 +51,7 @@ function saveBest(v) { try { localStorage.setItem('run.best', String(v)); } catc
 // 貯めた星と持ち物（死んでも消えない）
 function loadWallet() { try { return Number(localStorage.getItem('run.stars')) || 0; } catch { return 0; } }
 function loadBag() {
-  const bag = { rocket: 0, shield: 0, magnet: 0 };
+  const bag = { rocket: 0, shield: 0, magnet: 0, slow: 0, shoes: 0, clover: 0 };
   try { Object.assign(bag, JSON.parse(localStorage.getItem('run.items') || '{}')); } catch { /* 壊れていたら空にする */ }
   return bag;
 }
@@ -61,6 +63,23 @@ function saveShop() {
 }
 let wallet = loadWallet();
 const bag = loadBag();
+
+// 着替え（持っているスキンと、今着ているスキン）
+function loadJSON(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v && typeof v === 'object' ? v : fallback; } catch { return fallback; }
+}
+function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても遊べる */ } }
+const wardrobe = loadJSON('run.skins', { owned: ['normal'], wear: 'normal' });
+if (!Array.isArray(wardrobe.owned)) wardrobe.owned = ['normal'];
+if (!wardrobe.owned.includes('normal')) wardrobe.owned.unshift('normal');
+if (!wardrobe.owned.includes(wardrobe.wear)) wardrobe.wear = 'normal';
+const saveWardrobe = () => saveJSON('run.skins', wardrobe);
+
+// メダル（取った日時）と、今までに集めた星の合計
+const medals = loadJSON('run.medals', {});
+let totalStars = 0;
+try { totalStars = Number(localStorage.getItem('run.totalStars')) || 0; } catch { /* なくてもいい */ }
+const saveTotalStars = () => { try { localStorage.setItem('run.totalStars', String(totalStars)); } catch { /* 保存できなくても遊べる */ } };
 
 // ================= 音（ファイルを使わず合成） =================
 let actx = null, noiseBuf = null;
@@ -77,6 +96,8 @@ function audioStart() {
 function tone(type, f1, f2, dur, vol) {
   if (!actx) return;
   const t = actx.currentTime;
+  // スロー時計の間は、音も低くなる
+  if (G.slowT > 0) { f1 *= 0.7; f2 *= 0.7; dur *= 1.3; }
   const o = actx.createOscillator();
   o.type = type;
   o.frequency.setValueAtTime(f1, t);
@@ -114,7 +135,29 @@ const sfx = {
   rocket: () => { noise(settings.rocketTime, 0.35, 500); tone('sawtooth', 70, 220, settings.rocketTime, 0.08); },
   shieldBreak: () => { tone('sine', 1500, 300, 0.4, 0.2); noise(0.2, 0.3, 3000, 'highpass'); },
   magnet: () => { tone('sine', 300, 900, 0.3, 0.15); },
+  slow: () => { tone('sine', 900, 200, 0.6, 0.15); for (let i = 0; i < 5; i++) setTimeout(() => tone('square', 1800, 1800, 0.03, 0.04), 200 + i * 220); },
+  boing: () => { tone('sine', 180, 720, 0.35, 0.22); tone('triangle', 360, 1100, 0.3, 0.08); },
+  buzz: () => { noise(0.6, 0.12, 900, 'bandpass'); tone('sawtooth', 210, 230, 0.6, 0.025); },
+  roll: () => { noise(0.4, 0.15, 180); },
+  swoosh: () => { noise(0.25, 0.12, 1200, 'bandpass'); },
+  km: () => { [784, 988, 1175].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.12, 0.12), i * 70)); },
+  medal: () => {
+    // ファンファーレ
+    const notes = [[523, 0], [659, 110], [784, 220], [1047, 330], [784, 480], [1047, 560]];
+    for (const [f, d] of notes) setTimeout(() => { tone('square', f, f, 0.16, 0.06); tone('triangle', f / 2, f / 2, 0.18, 0.1); }, d);
+  },
+  wear: () => { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.01, 0.1, 0.12), i * 50)); },
 };
+// スキンごとのジャンプの音
+const jumpSounds = {
+  normal: (second) => (second ? sfx.jump2() : sfx.jump()),
+  bubble: (second) => { tone('sine', second ? 500 : 300, second ? 1400 : 1000, 0.1, 0.18); setTimeout(() => tone('sine', 900, 1800, 0.06, 0.08), 60); },
+  ninja: () => noise(0.12, 0.12, 2500, 'highpass'),
+  whistle: (second) => { tone('sine', second ? 1180 : 980, second ? 1240 : 1020, 0.25, 0.09); tone('sine', second ? 1480 : 1230, second ? 1540 : 1270, 0.25, 0.06); noise(0.2, 0.08, 3000, 'highpass'); },
+  synth: (second) => { tone('sawtooth', second ? 300 : 200, second ? 1600 : 1200, 0.15, 0.06); tone('sine', 2400, 600, 0.12, 0.05); },
+  chime: (second) => { tone('triangle', second ? 1568 : 1319, second ? 1568 : 1319, 0.18, 0.12); setTimeout(() => tone('triangle', 2093, 2093, 0.2, 0.08), 60); },
+};
+function jumpSound(second) { (jumpSounds[skinById(wardrobe.wear).jump] || jumpSounds.normal)(second); }
 
 // ================= 背景（遠くほどゆっくり流れる） =================
 // 山や木の形は、いくつかの波を重ねて作る
@@ -289,15 +332,31 @@ function obstacleRects(o) {
     case 'hurdle': return { x: o.x + 3, y: GROUND - 38, w: o.w - 6, h: 38, top: GROUND - 40 };
     case 'wall': return { x: o.x + 3, y: GROUND - o.h + 3, w: o.w - 6, h: o.h - 3, top: GROUND - o.h };
     case 'board': return { x: o.x + 4, y: -400, w: o.w - 8, h: BOARD_BOTTOM + 400 - 2, top: null };
+    case 'log': return { x: o.x + 5, y: GROUND - 28, w: 24, h: 28, top: null };
+    case 'drone': {
+      // 高いドローン：スライディングでくぐる／低いドローン：ジャンプで越える
+      const by = droneY(o);
+      return { x: o.x + 5, y: by - 9, w: o.w - 10, h: 20, top: null };
+    }
     default: return null;
   }
 }
+const droneY = (o) => (o.high ? GROUND - 54 : GROUND - 22) + Math.sin(G.time * 4 + o.ph) * 3;
+// 振り子ハンマーの頭の位置
+const HAMMER_L = 150, HAMMER_R = 17;
+function hammerHead(o) {
+  const a = 0.95 * Math.sin(G.time * 2.2 + o.ph);
+  const px = o.x + o.w / 2, py = GROUND - 205;
+  return { px, py, x: px + Math.sin(a) * HAMMER_L, y: py + Math.cos(a) * HAMMER_L, a };
+}
 
 // 次の障害物までのすき間：ジャンプして着地して、また跳べるだけの長さを必ずあける
-function nextGap(speed) {
+function nextGap(speed, o) {
   const air = (2 * settings.jumpPower) / settings.gravity;      // 普通のジャンプで空中にいる時間
   const min = speed * (air + 0.25) + 60;
-  return min + speed * (0.35 + Math.random() * 0.9) * settings.obstacleGap;
+  let gap = min + speed * (0.35 + Math.random() * 0.9) * settings.obstacleGap;
+  if (o && o.kind === 'tramp') gap += speed * 0.8;              // トランポリンの大ジャンプの着地分
+  return gap;
 }
 
 function makeObstacle(x, speed, score) {
@@ -306,6 +365,10 @@ function makeObstacle(x, speed, score) {
   if (score > 60) pool.push('board', 'board');
   if (score > 150) pool.push('wall');
   if (score > 100) pool.push('plank');
+  if (score > 200) pool.push('tramp');
+  if (score > 250) pool.push('log', 'log');
+  if (score > 350) pool.push('drone', 'drone');
+  if (score > 500) pool.push('hammer', 'hammer');
   const kind = pool[Math.floor(Math.random() * pool.length)];
   switch (kind) {
     case 'hurdle': return { kind, x, w: 26 };
@@ -313,6 +376,14 @@ function makeObstacle(x, speed, score) {
     case 'wall': return { kind, x, w: 34, h: 92 + Math.random() * 12 }; // 普通のジャンプ（約 87）より少し高い
     case 'pit': return { kind, x, w: clamp(speed * 0.24, 60, 170) };
     case 'plank': return { kind, x, w: 150, y: GROUND - 92, bonus: true };
+    case 'tramp': return { kind, x, w: 52, squash: 0 };
+    case 'log': {
+      // 走る人に向かって転がってくる。来るのが早いぶん、最初は奥に置く
+      const roll = 110;
+      return { kind, x: x + roll * Math.max(0, x - PX) / speed, w: 34, roll, ang: 0 };
+    }
+    case 'drone': return { kind, x, w: 40, high: Math.random() < 0.5, ph: Math.random() * 6, heard: false };
+    case 'hammer': return { kind, x, w: 250, ph: Math.random() * Math.PI * 2 }; // 振れる幅ぶん広くとる
   }
 }
 
@@ -381,7 +452,104 @@ function drawObstacle(o, night) {
       }
       break;
     }
+    case 'tramp': {
+      // トランポリン（乗ると大ジャンプ）
+      const sq = o.squash > 0 ? o.squash * 10 : 0;
+      ctx.fillStyle = mix('#5a5a6e', '#2a2a3a', night);
+      ctx.fillRect(o.x + 4, GROUND - 14, 4, 14); ctx.fillRect(o.x + o.w - 8, GROUND - 14, 4, 14);
+      ctx.fillStyle = mix('#1f8fff', '#1a4a8a', night);
+      ctx.beginPath();
+      ctx.moveTo(o.x, GROUND - 16); ctx.quadraticCurveTo(o.x + o.w / 2, GROUND - 16 + sq * 1.4, o.x + o.w, GROUND - 16);
+      ctx.lineTo(o.x + o.w, GROUND - 12); ctx.quadraticCurveTo(o.x + o.w / 2, GROUND - 12 + sq * 1.4, o.x, GROUND - 12);
+      ctx.fill();
+      ctx.fillStyle = mix('#ff3d6e', '#7a2a4a', night);
+      ctx.fillRect(o.x - 2, GROUND - 18, 6, 6); ctx.fillRect(o.x + o.w - 4, GROUND - 18, 6, 6);
+      // 上向きの矢印（ここで跳べるよ）
+      const bob = Math.sin(G.time * 6) * 3;
+      ctx.fillStyle = `rgba(255,255,255,${0.75 - night * 0.3})`;
+      ctx.beginPath(); ctx.moveTo(o.x + o.w / 2, GROUND - 40 + bob); ctx.lineTo(o.x + o.w / 2 - 7, GROUND - 30 + bob);
+      ctx.lineTo(o.x + o.w / 2 + 7, GROUND - 30 + bob); ctx.fill();
+      break;
+    }
+    case 'log': {
+      // 転がる丸太（年輪が回る）
+      const cx = o.x + 17, cy = GROUND - 16;
+      ctx.fillStyle = 'rgba(0,0,0,.25)';
+      ctx.beginPath(); ctx.ellipse(cx, GROUND + 2, 16, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = wood; ctx.beginPath(); ctx.arc(cx, cy, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = woodDark; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 5.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(o.ang);
+      ctx.strokeStyle = mix('#5a3a1e', '#221a1c', night); ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(-15, 0); ctx.lineTo(15, 0); ctx.moveTo(0, -15); ctx.lineTo(0, -3); ctx.stroke();
+      ctx.restore();
+      // 速さの線
+      ctx.strokeStyle = `rgba(255,255,255,${0.35 - night * 0.15})`; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(cx + 20 + i * 4, cy - 8 + i * 7); ctx.lineTo(cx + 30 + i * 6, cy - 8 + i * 7); ctx.stroke(); }
+      break;
+    }
+    case 'drone': {
+      const cx = o.x + o.w / 2, cy = droneY(o);
+      // 影（低いほど濃い）
+      ctx.fillStyle = `rgba(0,0,0,${o.high ? 0.12 : 0.22})`;
+      ctx.beginPath(); ctx.ellipse(cx, GROUND + 2, 14, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = mix('#3b4252', '#1c2030', night);
+      ctx.fillRect(cx - 17, cy - 9, 34, 3);                     // うで
+      ctx.beginPath(); ctx.ellipse(cx, cy, 11, 7, 0, 0, Math.PI * 2); ctx.fill(); // 体
+      // プロペラ（くるくる）
+      ctx.fillStyle = 'rgba(220,230,255,.6)';
+      const pw = 9 * Math.abs(Math.sin(G.time * 50));
+      ctx.fillRect(cx - 17 - pw, cy - 11, pw * 2, 2); ctx.fillRect(cx + 17 - pw, cy - 11, pw * 2, 2);
+      // ライト：赤＝高い（くぐる）、黄＝低い（跳ぶ）
+      const blink = Math.sin(G.time * 10) > 0 ? 1 : 0.45;
+      ctx.save();
+      ctx.shadowColor = o.high ? '#ff3b3b' : '#ffd23f'; ctx.shadowBlur = 10;
+      ctx.fillStyle = o.high ? `rgba(255,70,70,${blink})` : `rgba(255,215,60,${blink})`;
+      ctx.beginPath(); ctx.arc(cx - 6, cy + 1, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // 向き（高いなら下向き、低いなら上向きの小さな矢印）
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.beginPath();
+      if (o.high) { ctx.moveTo(cx, cy + 18); ctx.lineTo(cx - 5, cy + 12); ctx.lineTo(cx + 5, cy + 12); }
+      else { ctx.moveTo(cx, cy - 22); ctx.lineTo(cx - 5, cy - 16); ctx.lineTo(cx + 5, cy - 16); }
+      ctx.fill();
+      break;
+    }
+    case 'hammer': {
+      const h = hammerHead(o);
+      // 上のはり（ロープでつるしている）
+      ctx.strokeStyle = mix('#d9c08a', '#6a6070', night); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(h.px - 40, -offsetY); ctx.lineTo(h.px - 40, h.py); ctx.moveTo(h.px + 40, -offsetY); ctx.lineTo(h.px + 40, h.py); ctx.stroke();
+      ctx.fillStyle = woodDark; ctx.fillRect(h.px - 50, h.py - 6, 100, 10);
+      // 鎖
+      ctx.strokeStyle = mix('#9aa3b5', '#4a5060', night); ctx.lineWidth = 3;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.moveTo(h.px, h.py); ctx.lineTo(h.x, h.y); ctx.stroke();
+      ctx.setLineDash([]);
+      // ハンマーの頭（横向きの丸太）
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(-h.a);
+      ctx.fillStyle = wood; ctx.fillRect(-26, -HAMMER_R, 52, HAMMER_R * 2);
+      ctx.fillStyle = woodDark; ctx.fillRect(-26, -HAMMER_R, 6, HAMMER_R * 2); ctx.fillRect(20, -HAMMER_R, 6, HAMMER_R * 2);
+      ctx.fillStyle = mix('#e63946', '#7a2a3a', night); ctx.fillRect(-6, -HAMMER_R, 12, HAMMER_R * 2);
+      ctx.restore();
+      break;
+    }
   }
+}
+
+// 振り子ハンマーに当たったか（円と四角の当たり判定・少し甘め）
+function hitHammer(o, b) {
+  const h = hammerHead(o);
+  const r = HAMMER_R - 3;
+  const hx = h.x, hy = h.y;
+  // 頭は横長なので、3 つの円で調べる
+  for (const dx of [-18, 0, 18]) {
+    const cx = hx + dx * Math.cos(h.a), cy = hy - dx * Math.sin(h.a);
+    const nx = clamp(cx, b.x, b.x + b.w), ny = clamp(cy, b.y, b.y + b.h);
+    if ((cx - nx) ** 2 + (cy - ny) ** 2 < r * r) return true;
+  }
+  return false;
 }
 
 function star(x, y, r) {
@@ -431,11 +599,23 @@ function drawStars(time) {
   }
 }
 
+// トランポリンの上の、高い所に並ぶ星
+function placeHighStars(cx) {
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    G.stars.push({ x: cx + 40 + i * 34, y: GROUND - 150 - 60 * Math.sin(Math.PI * t), taken: false, t: 0 });
+  }
+}
+
 function addStars(n) {
+  n *= G.starMul || 1; // 幸運の四つ葉で 2 倍
   wallet += n;
   G.runStars += n;
-  saveShop();
+  totalStars += n;
+  saveShop(); saveTotalStars();
   updateHud(true);
+  if (totalStars >= 100) award('stars100');
+  if (G.runStars >= 30) award('run30');
 }
 
 // ================= 走る人 =================
@@ -449,68 +629,18 @@ function playerBox() {
   return { x: PX + 3, y: p.y - h + 3, w: w - 6, h: h - 5 };
 }
 
+// 今の走る人の様子（スキンの描き方に渡す）
+const runnerState = (time) => ({
+  cx: PX + 13, y: p.y, sliding: p.slideT > 0, air: !p.onGround, phase: p.phase, time, wings: G.maxJumps > 2,
+});
+
 function drawRunner(night, time) {
-  const sliding = p.slideT > 0;
   const cx = PX + 13, y = p.y;
   // 影
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   const shadowW = p.onGround ? 16 : clamp(16 - (GROUND - y) / 12, 6, 16);
   ctx.beginPath(); ctx.ellipse(cx, GROUND + 2, shadowW, 3, 0, 0, Math.PI * 2); ctx.fill();
-
-  const skin = '#ffd6ad', shirt = '#ff3d3d', pants = '#2b59c3', shoe = '#ffffff', hair = '#3a2416';
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const limb = (x1, y1, x2, y2, x3, y3, color, w) => {
-    ctx.strokeStyle = color; ctx.lineWidth = w;
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.stroke();
-  };
-
-  if (sliding) {
-    // スライディング：体を倒して、足を前に
-    const hipX = cx - 4, hipY = y - 10;
-    limb(hipX, hipY, hipX + 16, y - 6, hipX + 30, y - 4, pants, 6);
-    limb(hipX, hipY, hipX + 12, y - 2, hipX + 24, y - 1, pants, 6);
-    ctx.fillStyle = shoe; ctx.fillRect(hipX + 28, y - 8, 6, 6);
-    ctx.strokeStyle = shirt; ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(hipX - 14, y - 22); ctx.stroke();
-    limb(hipX - 10, y - 20, hipX - 20, y - 10, hipX - 24, y - 2, skin, 4);
-    ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(hipX - 20, y - 28, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = hair; ctx.beginPath(); ctx.arc(hipX - 22, y - 31, 8, Math.PI * 0.9, Math.PI * 2.0); ctx.fill();
-  } else {
-    const air = !p.onGround;
-    const s = Math.sin(p.phase), c = Math.cos(p.phase);
-    const hipX = cx, hipY = y - 24;
-    const shoulderY = y - 44;
-    if (air) {
-      // ジャンプ：ひざを曲げる
-      limb(hipX, hipY, hipX + 10, hipY + 6, hipX + 4, hipY + 18, pants, 6);
-      limb(hipX, hipY, hipX - 6, hipY + 10, hipX - 14, hipY + 14, pants, 6);
-      ctx.fillStyle = shoe; ctx.fillRect(hipX + 1, hipY + 16, 7, 4); ctx.fillRect(hipX - 18, hipY + 12, 7, 4);
-    } else {
-      // 走る：足を前後にふる
-      const k1 = s * 12, k2 = -s * 12;
-      limb(hipX, hipY, hipX + k1 * 0.7, hipY + 12, hipX + k1 - (s > 0 ? 0 : 6), y - 2 - Math.max(0, c) * 5, pants, 6);
-      limb(hipX, hipY, hipX + k2 * 0.7, hipY + 12, hipX + k2 - (s < 0 ? 0 : 6), y - 2 - Math.max(0, -c) * 5, pants, 6);
-      ctx.fillStyle = shoe;
-      ctx.fillRect(hipX + k1 - 3, y - 4 - Math.max(0, c) * 5, 8, 4);
-      ctx.fillRect(hipX + k2 - 3, y - 4 - Math.max(0, -c) * 5, 8, 4);
-    }
-    // 体（少し前かがみ）
-    ctx.strokeStyle = shirt; ctx.lineWidth = 11;
-    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(hipX + 4, shoulderY); ctx.stroke();
-    // 腕
-    const a = air ? -0.8 : s;
-    limb(hipX + 4, shoulderY + 2, hipX + 4 - a * 10, shoulderY + 12, hipX + 8 - a * 14, shoulderY + 4 + Math.abs(a) * 6, skin, 4);
-    limb(hipX + 4, shoulderY + 2, hipX + 4 + a * 10, shoulderY + 12, hipX + 8 + a * 14, shoulderY + 4 + Math.abs(a) * 6, skin, 4);
-    // 頭と髪・はちまき
-    ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(hipX + 6, shoulderY - 10, 8.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = hair; ctx.beginPath(); ctx.arc(hipX + 5, shoulderY - 13, 8.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
-    ctx.fillStyle = '#ffe066'; ctx.fillRect(hipX - 2, shoulderY - 13, 16, 3);
-    ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(hipX - 2, shoulderY - 12);
-    ctx.quadraticCurveTo(hipX - 10, shoulderY - 14 + Math.sin(time * 18) * 3, hipX - 16, shoulderY - 10 + Math.sin(time * 18 + 1) * 4);
-    ctx.stroke();
-    ctx.fillStyle = '#222'; ctx.fillRect(hipX + 9, shoulderY - 10, 2, 2.5); // 目
-  }
+  drawRunnerSkin(ctx, wardrobe.wear, runnerState(time));
 }
 
 // ロケット（背中にしょって、火をふく）
@@ -546,10 +676,13 @@ function drawShield(time) {
 // ================= 土ぼこり・スピード線 =================
 const dust = [];
 function puff(x, y, n, spread = 1) {
+  if (quietFeet(wardrobe.wear) && spread <= 1 && G.state === 'run') return; // 忍者とセンチネルは土ぼこりを立てない
   for (let i = 0; i < n; i++) {
     dust.push({ x, y, vx: -40 - Math.random() * 80 * spread, vy: -20 - Math.random() * 50 * spread, life: 0.4 + Math.random() * 0.3, t: 0, r: 2 + Math.random() * 3 });
   }
 }
+// スキンの走った跡などの、色つきの粒
+function emit(d) { dust.push({ t: 0, ...d }); }
 
 // ================= ゲームの状態 =================
 const G = {
@@ -576,6 +709,12 @@ const G = {
   magnetT: 0,      // 磁石の残り時間
   shield: false,   // バリアを着けているか
   safeT: 0,        // ぶつかっても平気な残り時間（バリアがこわれた直後・ロケットの着地直後）
+  slowT: 0,        // スロー時計の残り時間
+  slowMul: 1,      // 今の流れる速さの倍率（スロー時計で小さくなる）
+  maxJumps: 2,     // 空中で何回まで跳べるか（ジャンプ靴で 3）
+  starMul: 1,      // 星の倍率（幸運の四つ葉で 2）
+  nextKm: 1000,    // 次に「○ キロ！」を出す点数
+  kmT: 0, kmText: '',
 };
 
 function resetRun() {
@@ -583,6 +722,7 @@ function resetRun() {
   G.dist = 0; G.bonus = 0; G.score = 0;
   G.obs = []; G.stars = []; G.runStars = 0;
   G.rocketT = 0; G.boost = 1; G.magnetT = 0; G.shield = false; G.safeT = 0;
+  G.slowT = 0; G.slowMul = 1; G.maxJumps = 2; G.starMul = 1; G.nextKm = 1000; G.kmT = 0;
   G.spawnX = W + 300; // 最初の障害物まで少し余裕を持たせる
   G.nextPing = 100;
   Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, holdT: 0, slideT: 0, jumpedAt: -1 });
@@ -595,7 +735,11 @@ function startRun() {
   G.state = 'run';
   titleEl.classList.add('hidden');
   // バリアを持っていたら、自動で着ける
-  if (bag.shield > 0) { bag.shield--; G.shield = true; saveShop(); }
+  if (bag.shield > 0) { bag.shield--; G.shield = true; }
+  // ジャンプ靴と幸運の四つ葉も、持っていればその回だけ自動で使う
+  if (bag.shoes > 0) { bag.shoes--; G.maxJumps = 3; }
+  if (bag.clover > 0) { bag.clover--; G.starMul = 2; }
+  saveShop();
   updateHud();
   hudEl.classList.remove('hidden');
 }
@@ -607,6 +751,7 @@ function useRocket() {
   G.rocketT = settings.rocketTime;
   p.slideT = 0; p.onGround = false; p.vy = 0; p.jumps = 2; p.holding = false;
   sfx.rocket();
+  award('rocket');
   puff(PX + 13, p.y, 10, 1.5);
   updateHud();
 }
@@ -626,6 +771,13 @@ function useMagnet() {
   sfx.magnet();
   updateHud();
 }
+function useSlow() {
+  if (G.state !== 'run' || bag.slow <= 0 || G.slowT > 0) return;
+  bag.slow--; saveShop();
+  G.slowT = settings.slowTime;
+  sfx.slow();
+  updateHud();
+}
 // ぶつかった時：バリアがあれば助かる
 function hit(o) {
   if (G.shield) {
@@ -633,6 +785,7 @@ function hit(o) {
     if (o) o.broken = true;
     sfx.shieldBreak();
     puff(PX + 30, p.y - 20, 14, 1.5);
+    award('shield');
     return;
   }
   die();
@@ -666,12 +819,12 @@ function jump() {
     p.vy = -settings.jumpPower;
     p.onGround = false; p.jumps = 1; p.holding = true; p.holdT = 0;
     p.slideT = 0; p.jumpedAt = G.time;
-    sfx.jump();
+    jumpSound(false);
     puff(PX + 13, GROUND, 5);
-  } else if (p.jumps < 2) {
+  } else if (p.jumps < G.maxJumps) {
     p.vy = -settings.doubleJumpPower;
-    p.jumps = 2; p.holding = true; p.holdT = 0;
-    sfx.jump2();
+    p.jumps++; p.holding = true; p.holdT = 0;
+    jumpSound(true);
     puff(PX + 13, p.y, 6);
   }
 }
@@ -723,6 +876,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'ArrowDown') slide();
   if (e.code === 'KeyR') useRocket();
   if (e.code === 'KeyM') useMagnet();
+  if (e.code === 'KeyS') useSlow();
 });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'ArrowUp') release(); });
 window.addEventListener('mousedown', () => { if (G.state === 'title' && G.titleLock <= 0 && !panelOpen()) startRun(); });
@@ -745,7 +899,8 @@ function step(dt) {
   if (G.shake > 0) G.shake -= dt;
   if (G.flash > 0) G.flash -= dt;
 
-  for (const d of dust) { d.t += dt; d.x += (d.vx - (G.state === 'run' ? G.speed * 0.3 : 0)) * dt; d.y += d.vy * dt; d.vy += 200 * dt; }
+  for (const d of dust) { d.t += dt; d.x += (d.vx - (G.state === 'run' ? G.speed * 0.3 : 0)) * dt; d.y += d.vy * dt; d.vy += (d.g ?? 200) * dt; }
+  stepFx(dt);
   for (let i = dust.length - 1; i >= 0; i--) if (dust[i].t > dust[i].life) dust.splice(i, 1);
 
   if (G.state === 'dead') {
@@ -760,16 +915,47 @@ function step(dt) {
   G.speed = Math.min(settings.maxSpeed, G.speed + settings.speedUp * dt);
   const boostTo = G.rocketT > 0 ? settings.rocketBoost : 1;
   G.boost += (boostTo - G.boost) * Math.min(1, dt * 4);
-  const dx = G.speed * G.boost * dt;
+  // スロー時計：流れる速さが半分になる（なめらかに変わる）
+  const slowTo = G.slowT > 0 ? 0.5 : 1;
+  G.slowMul += (slowTo - G.slowMul) * Math.min(1, dt * 5);
+  if (G.slowT > 0) { G.slowT -= dt; if (G.slowT <= 0) updateHud(); }
+  const flow = G.boost * G.slowMul;
+  const dx = G.speed * flow * dt;
   G.dist += dx;
   G.scroll += dx;
   G.score = Math.floor(G.dist / 10) + G.bonus;
   if (G.score >= G.nextPing) { sfx.ping(); G.flash = 0.6; G.nextPing += 100; }
+  if (G.score >= G.nextKm) {
+    // 1000 点ごとに「○ キロ！」
+    const km = Math.floor(G.score / 1000);
+    G.kmText = `${km} キロ！`; G.kmT = 1.4; G.nextKm = (km + 1) * 1000;
+    sfx.km();
+  }
+  if (G.kmT > 0) G.kmT -= dt;
+  for (const m of MEDALS) if (m.score && G.score >= m.score) award(m.id);
+  if (G.speed >= settings.maxSpeed) award('night');
   if (G.safeT > 0) G.safeT -= dt;
   if (G.magnetT > 0) { G.magnetT -= dt; if (G.magnetT <= 0) updateHud(); }
 
   // 障害物と星を流す・作る
-  for (const o of G.obs) o.x -= dx;
+  for (const o of G.obs) {
+    o.x -= dx;
+    if (o.kind === 'log') {
+      // 丸太は自分でも転がってくる
+      o.x -= o.roll * G.slowMul * dt;
+      o.ang -= ((G.speed * flow + o.roll * G.slowMul) / 16) * dt;
+      if (!o.heard && o.x < W) { o.heard = true; sfx.roll(); }
+    } else if (o.kind === 'drone') {
+      if (!o.heard && o.x < W) { o.heard = true; sfx.buzz(); }
+    } else if (o.kind === 'hammer') {
+      // 一番下を通る時に「ブン」
+      const a = 0.95 * Math.sin(G.time * 2.2 + o.ph);
+      if (o.lastA !== undefined && Math.sign(a) !== Math.sign(o.lastA) && o.x < W && o.x + o.w > 0) sfx.swoosh();
+      o.lastA = a;
+    } else if (o.kind === 'tramp' && o.squash > 0) {
+      o.squash = Math.max(0, o.squash - dt * 4);
+    }
+  }
   for (const s of G.stars) { s.x -= dx; if (s.taken) s.t += dt; }
   G.spawnX -= dx;
   G.obs = G.obs.filter((o) => o.x + o.w > -60 && !o.broken);
@@ -777,14 +963,16 @@ function step(dt) {
   while (G.spawnX < W + 80) {
     const o = makeObstacle(G.spawnX, G.speed, G.score);
     G.obs.push(o);
-    const gap = nextGap(G.speed);
-    if (o.kind !== 'plank' && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
+    const gap = nextGap(G.speed, o);
+    if (o.kind === 'tramp') placeHighStars(G.spawnX + o.w / 2);
+    else if (o.kind !== 'plank' && o.kind !== 'hammer' && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
     G.spawnX += o.w + gap;
   }
 
   // ---- 走る人 ----
   if (p.slideT > 0) p.slideT -= dt;
-  p.phase += dt * (8 + G.speed / 45);
+  p.phase += dt * (8 + (G.speed * G.slowMul) / 45);
+  skinTrail(wardrobe.wear, runnerState(G.time), dt, G.speed * flow, emit);
   const body = () => ({ x: PX + 13, y: p.y - (p.slideT > 0 ? 13 : 28) });
 
   // 星を取る（磁石が効いていたら吸い寄せる）
@@ -846,12 +1034,29 @@ function step(dt) {
     if (p.onGround && p.vy >= 0) { p.onGround = false; p.jumps = 1; } // 足場から落ちた
   }
 
+  // トランポリン：足が乗ったら大ジャンプ
+  if (p.vy >= 0 && p.y >= GROUND - 18 && p.y <= GROUND + 4) {
+    for (const o of G.obs) {
+      if (o.kind !== 'tramp' || o.x > fx2 || o.x + o.w < fx1) continue;
+      p.vy = -settings.jumpPower * 1.6; p.onGround = false; p.jumps = 1; p.holding = false; p.slideT = 0;
+      o.squash = 1;
+      sfx.boing();
+      puff(PX + 13, GROUND - 12, 8, 1.2);
+      award('tramp');
+      break;
+    }
+  }
+
   // 走っている時の土ぼこり
   if (p.onGround && Math.random() < dt * 12) puff(PX + 6, p.y, 1, 0.5);
 
   // ぶつかったか
   const b = playerBox();
   for (const o of G.obs) {
+    if (o.kind === 'hammer') {
+      if (G.safeT <= 0 && hitHammer(o, b)) { hit(o); if (G.state !== 'run') return; }
+      continue;
+    }
     const r = obstacleRects(o);
     if (!r) continue;
     const onTop = r.top !== null && p.onGround && Math.abs(p.y - r.top) < 1;
@@ -888,8 +1093,25 @@ function draw() {
   }
 
   for (const d of dust) {
-    ctx.fillStyle = `rgba(${night > 0.5 ? '180,180,210' : '230,200,160'},${0.6 * (1 - d.t / d.life)})`;
-    ctx.beginPath(); ctx.arc(d.x, d.y, d.r * (1 + d.t * 2), 0, Math.PI * 2); ctx.fill();
+    const a = 1 - d.t / d.life;
+    if (d.sparkle) {
+      ctx.fillStyle = `rgba(${d.color},${a})`;
+      star(d.x, d.y, d.r * 2.2 * (0.6 + 0.4 * Math.sin(d.t * 30)));
+      continue;
+    }
+    const col = d.color || (night > 0.5 ? '180,180,210' : '230,200,160');
+    ctx.fillStyle = `rgba(${col},${(d.color ? 0.8 : 0.6) * a})`;
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r * (1 + d.t * (d.grow ?? 2)), 0, Math.PI * 2); ctx.fill();
+  }
+
+  // スロー時計の間は、画面が少し青くなる
+  if (G.slowMul < 0.98) {
+    const k = (1 - G.slowMul) * 2; // 0〜1
+    ctx.fillStyle = `rgba(80,150,255,${0.16 * k})`;
+    ctx.fillRect(0, -offsetY, W, viewH);
+    // 端に時計の針の模様
+    ctx.strokeStyle = `rgba(200,230,255,${0.35 * k})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(W / 2, 170, 150, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (G.slowT / settings.slowTime)); ctx.stroke();
   }
 
   // スピード線（速くなると出る）
@@ -921,6 +1143,22 @@ function draw() {
     ctx.fillStyle = 'rgba(255,255,255,.8)';
     ctx.textBaseline = 'top';
     ctx.fillText(`ハイスコア ${Math.max(G.best, G.score)}`, 18, 50 - offsetY + Math.min(offsetY, 30));
+  }
+
+  // 「○ キロ！」
+  if (G.kmT > 0 && G.state === 'run') {
+    const t = 1.4 - G.kmT;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, G.kmT * 2);
+    ctx.translate(W / 2, 96 - t * 14);
+    const s = t < 0.15 ? 0.6 + t * 2.7 : 1;
+    ctx.scale(s, s);
+    ctx.font = '900 30px "Hiragino Sans", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(30,20,60,.6)';
+    ctx.strokeText(G.kmText, 0, 0);
+    ctx.fillStyle = '#7ef0ff'; ctx.fillText(G.kmText, 0, 0);
+    ctx.restore();
   }
 
   // 死んだ時の文字
@@ -959,11 +1197,91 @@ const ITEMS = [
   { id: 'rocket', icon: '🚀', name: 'ロケット', price: settings.rocketPrice, text: '空を飛んで、すごく先まで進む。走っている時にボタンで使う' },
   { id: 'shield', icon: '🛡️', name: 'バリア', price: settings.shieldPrice, text: '1 回だけぶつかっても平気。スタートした時に自動で着ける' },
   { id: 'magnet', icon: '🧲', name: '磁石', price: settings.magnetPrice, text: '近くの星を吸い寄せる。走っている時にボタンで使う' },
+  { id: 'slow', icon: '⏱️', name: 'スロー時計', price: settings.slowPrice, text: `${settings.slowTime} 秒間、流れる速さが半分になる。ボタンで使う` },
+  { id: 'shoes', icon: '👟', name: 'ジャンプ靴', price: settings.shoesPrice, text: 'その回だけ三段ジャンプができる。スタートで自動' },
+  { id: 'clover', icon: '🍀', name: '幸運の四つ葉', price: settings.cloverPrice, text: 'その回だけ、取った星が 2 倍。スタートで自動' },
 ];
 const shopEl = document.getElementById('shop');
 const cardsEl = document.getElementById('cards');
+const skinCardsEl = document.getElementById('skinCards');
 const shopMsg = document.getElementById('shopMsg');
 let shopOpen = false;
+
+// お店のタブ（アイテム／着替え）
+let shopTab = 'items';
+function setTab(tab) {
+  shopTab = tab;
+  document.getElementById('tabItems').classList.toggle('on', tab === 'items');
+  document.getElementById('tabSkins').classList.toggle('on', tab === 'skins');
+  cardsEl.classList.toggle('hidden', tab !== 'items');
+  skinCardsEl.classList.toggle('hidden', tab !== 'skins');
+  shopMsg.textContent = '';
+}
+document.getElementById('tabItems').addEventListener('click', () => setTab('items'));
+document.getElementById('tabSkins').addEventListener('click', () => setTab('skins'));
+
+// スキンのカード（小さな画面で、そのスキンが走って見える）
+const previews = [];
+for (const sk of SKINS) {
+  const card = document.createElement('button');
+  card.className = 'card skin';
+  const cv = document.createElement('canvas');
+  cv.className = 'preview'; cv.width = 160; cv.height = 120;
+  card.appendChild(cv);
+  for (const cls of ['name', 'text', 'price', 'have']) {
+    const d = document.createElement('div'); d.className = cls; card.appendChild(d);
+  }
+  card.querySelector('.name').textContent = sk.name;
+  card.querySelector('.text').textContent = sk.text;
+  card.addEventListener('click', () => pickSkin(sk, card));
+  sk.card = card;
+  previews.push({ cv, id: sk.id, seed: Math.random() * 10 });
+  skinCardsEl.appendChild(card);
+}
+
+function pickSkin(sk, card) {
+  audioStart();
+  if (!wardrobe.owned.includes(sk.id)) {
+    if (wallet < sk.price) {
+      sfx.nope();
+      shopMsg.textContent = `星があと ${sk.price - wallet} 個足りないよ`;
+      return;
+    }
+    wallet -= sk.price;
+    wardrobe.owned.push(sk.id);
+    saveShop();
+    shopMsg.textContent = `${sk.name}を手に入れた！`;
+    if (SKINS.every((s) => wardrobe.owned.includes(s.id))) award('allskins');
+  } else {
+    shopMsg.textContent = `${sk.name}に着替えた！`;
+  }
+  wardrobe.wear = sk.id;
+  saveWardrobe();
+  sfx.wear();
+  if (sk.id !== 'normal') award('dress');
+  const r = card.getBoundingClientRect();
+  confetti(r.left + r.width / 2, r.top + r.height / 3, 40);
+  card.classList.remove('bought'); void card.offsetWidth; card.classList.add('bought');
+  updateShopTexts();
+}
+
+// プレビューを描く（お店とタイトルで使う）
+function drawPreview(cv, id, time) {
+  const c = cv.getContext('2d');
+  const s = cv.height / 96;            // 縦 96 の中に、帽子やアンテナまで収める
+  const gx = cv.width / s / 2, gy = 84; // 足元の位置
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, cv.width, cv.height);
+  c.setTransform(s, 0, 0, s, 0, 0);
+  // 足元の地面
+  c.fillStyle = 'rgba(255,255,255,.12)';
+  c.beginPath(); c.ellipse(gx, gy + 1, 18, 3, 0, 0, Math.PI * 2); c.fill();
+  // 走ったり跳んだりを繰り返す
+  const cyc = time % 3;
+  const air = cyc > 2.2;
+  const lift = air ? Math.sin(((cyc - 2.2) / 0.8) * Math.PI) * 10 : 0;
+  drawRunnerSkin(c, id, { cx: gx - 2, y: gy - lift, sliding: false, air, phase: time * 13, time, wings: false });
+}
 
 for (const it of ITEMS) {
   const card = document.createElement('button');
@@ -989,7 +1307,11 @@ function buy(it, card) {
   saveShop();
   sfx.buy();
   shopMsg.textContent = `${it.icon} ${it.name}を買った！`;
-  if (card) { card.classList.remove('bought'); void card.offsetWidth; card.classList.add('bought'); }
+  if (card) {
+    card.classList.remove('bought'); void card.offsetWidth; card.classList.add('bought');
+    const r = card.getBoundingClientRect();
+    confetti(r.left + r.width / 2, r.top + r.height / 3, 18);
+  }
   updateShopTexts();
 }
 
@@ -1000,11 +1322,21 @@ function updateShopTexts() {
     it.card.classList.toggle('cant', wallet < it.price);
     it.card.querySelector('.have').textContent = `持っている：${bag[it.id]} 個`;
   }
+  for (const sk of SKINS) {
+    const owned = wardrobe.owned.includes(sk.id);
+    sk.card.classList.toggle('cant', !owned && wallet < sk.price);
+    sk.card.classList.toggle('wearing', wardrobe.wear === sk.id);
+    sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える') : `★ ${sk.price}`;
+    sk.card.querySelector('.have').textContent = owned ? '持っている' : '';
+  }
   const list = ITEMS.filter((it) => bag[it.id] > 0).map((it) => `${it.icon}×${bag[it.id]}`);
   document.getElementById('bagText').textContent = list.length ? `持ち物　${list.join('　')}` : '';
+  document.getElementById('wearName').textContent = skinById(wardrobe.wear).name;
+  const got = MEDALS.filter((m) => medals[m.id]).length;
+  document.getElementById('medalCount').textContent = `${got}/${MEDALS.length}`;
 }
 
-function openShop() { audioStart(); shopOpen = true; shopMsg.textContent = ''; updateShopTexts(); shopEl.classList.remove('hidden'); }
+function openShop() { audioStart(); shopOpen = true; setTab(shopTab); updateShopTexts(); shopEl.classList.remove('hidden'); }
 function closeShop() { shopOpen = false; shopEl.classList.add('hidden'); G.titleLock = 0.3; updateShopTexts(); }
 const shopBtn = document.getElementById('shopBtn');
 guard(shopBtn); guard(shopEl);
@@ -1036,7 +1368,9 @@ const rankingEl = document.getElementById('ranking');
 const rankName = document.getElementById('rankName');
 let pendingScore = 0;
 
-function panelOpen() { return shopOpen || !rankInEl.classList.contains('hidden') || !rankingEl.classList.contains('hidden'); }
+function panelOpen() {
+  return shopOpen || ['rankIn', 'ranking', 'medals'].some((id) => !document.getElementById(id).classList.contains('hidden'));
+}
 
 function openRankIn(place, score) {
   pendingScore = score;
@@ -1096,15 +1430,109 @@ document.getElementById('rankOk').addEventListener('click', registerRank);
 document.getElementById('rankBack').addEventListener('click', closeRanking);
 rankName.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) registerRank(); });
 
+// ================= メダル =================
+const medalsEl = document.getElementById('medals');
+const toastEl = document.getElementById('medalToast');
+const toastQueue = [];
+let toastBusy = false;
+
+// メダルを取る（もう持っていたら何もしない）
+function award(id) {
+  if (medals[id]) return;
+  const m = MEDALS.find((x) => x.id === id);
+  if (!m) return;
+  medals[id] = Date.now();
+  saveJSON('run.medals', medals);
+  toastQueue.push(m);
+  if (!toastBusy) nextToast();
+}
+function nextToast() {
+  const m = toastQueue.shift();
+  if (!m) { toastBusy = false; return; }
+  toastBusy = true;
+  toastEl.className = `toast ${m.tier}`;
+  toastEl.replaceChildren();
+  const ic = document.createElement('span'); ic.className = 'medal ' + m.tier; ic.textContent = m.icon;
+  const tx = document.createElement('span'); tx.className = 'tt';
+  const small = document.createElement('small'); small.textContent = 'メダル獲得！';
+  const big = document.createElement('b'); big.textContent = m.name;
+  tx.append(small, big);
+  toastEl.append(ic, tx);
+  void toastEl.offsetWidth;
+  toastEl.classList.add('show');
+  sfx.medal();
+  confetti(window.innerWidth / 2, 40, 60);
+  setTimeout(() => { toastEl.classList.remove('show'); setTimeout(nextToast, 400); }, 2600);
+}
+
+function openMedals() {
+  audioStart();
+  const grid = document.getElementById('medalGrid');
+  grid.replaceChildren();
+  for (const m of MEDALS) {
+    const got = !!medals[m.id];
+    const cell = document.createElement('div');
+    cell.className = 'mcell' + (got ? '' : ' locked');
+    const ic = document.createElement('div'); ic.className = 'medal ' + (got ? m.tier : 'none'); ic.textContent = got ? m.icon : '？';
+    const nm = document.createElement('div'); nm.className = 'mname'; nm.textContent = m.name;
+    const ht = document.createElement('div'); ht.className = 'mhint';
+    ht.textContent = got ? `${fmtDate(medals[m.id])} に獲得` : m.hint;
+    cell.append(ic, nm, ht);
+    grid.appendChild(cell);
+  }
+  const got = MEDALS.filter((m) => medals[m.id]).length;
+  document.getElementById('medalTotal').textContent = `${got} / ${MEDALS.length} 個　・　今までに集めた星 ★ ${totalStars}`;
+  medalsEl.classList.remove('hidden');
+}
+function closeMedals() { medalsEl.classList.add('hidden'); G.titleLock = 0.3; }
+const medalBtn = document.getElementById('medalBtn');
+guard(medalBtn); guard(medalsEl);
+medalsEl.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true }); // メダルの一覧は指でスクロールできる
+medalBtn.addEventListener('click', openMedals);
+document.getElementById('medalBack').addEventListener('click', closeMedals);
+
+// ================= 紙吹雪（画面のいちばん上のキャンバス） =================
+const fx = document.getElementById('fx');
+const fxc = fx.getContext('2d');
+const bits = [];
+function confetti(x, y, n) {
+  const cols = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ffffff'];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 150 + Math.random() * 350;
+    bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 250, r: Math.random() * 6, vr: (Math.random() - 0.5) * 14,
+      w: 5 + Math.random() * 5, h: 3 + Math.random() * 4, c: cols[i % cols.length], t: 0, life: 1.6 + Math.random() * 0.8 });
+  }
+}
+function stepFx(dt) {
+  for (const b of bits) { b.t += dt; b.vy += 700 * dt; b.vx *= 1 - dt * 1.5; b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt; }
+  for (let i = bits.length - 1; i >= 0; i--) if (bits[i].t > bits[i].life) bits.splice(i, 1);
+}
+function drawFx() {
+  const d = Math.min(window.devicePixelRatio || 1, 2);
+  if (fx.width !== Math.round(window.innerWidth * d)) { fx.width = Math.round(window.innerWidth * d); fx.height = Math.round(window.innerHeight * d); }
+  fxc.setTransform(d, 0, 0, d, 0, 0);
+  fxc.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  for (const b of bits) {
+    fxc.save();
+    fxc.globalAlpha = Math.min(1, (b.life - b.t) * 2);
+    fxc.translate(b.x, b.y); fxc.rotate(b.r);
+    fxc.fillStyle = b.c;
+    fxc.fillRect(-b.w / 2, -b.h / 2 * Math.abs(Math.cos(b.r * 2)), b.w, b.h * Math.abs(Math.cos(b.r * 2)) + 0.5);
+    fxc.restore();
+  }
+}
+
 // ================= 走っている時の星の数とアイテムのボタン =================
 const hudEl = document.getElementById('hud');
 const hudStars = document.getElementById('hudStars');
 const btnRocket = document.getElementById('btnRocket');
 const btnMagnet = document.getElementById('btnMagnet');
+const btnSlow = document.getElementById('btnSlow');
 itemButton(btnRocket, useRocket);
 itemButton(btnMagnet, useMagnet);
+itemButton(btnSlow, useSlow);
 function updateHud(got = false) {
-  hudStars.textContent = `★ ${wallet}`;
+  hudStars.textContent = `★ ${wallet}${G.starMul > 1 ? ' 🍀×2' : ''}${G.maxJumps > 2 ? ' 👟' : ''}`;
   if (got) { hudStars.classList.remove('got'); void hudStars.offsetWidth; hudStars.classList.add('got'); }
   const set = (btn, n, active) => {
     btn.querySelector('span').textContent = String(n);
@@ -1113,17 +1541,25 @@ function updateHud(got = false) {
   };
   set(btnRocket, bag.rocket, G.rocketT > 0);
   set(btnMagnet, bag.magnet, G.magnetT > 0);
+  set(btnSlow, bag.slow, G.slowT > 0);
 }
 
 showTitle();
 
 // ================= ループ =================
+const titlePreview = document.getElementById('wearPreview');
 let lastT = performance.now();
 function loop(now) {
   const dt = Math.min((now - lastT) / 1000, 1 / 20);
   lastT = now;
   step(dt);
   draw();
+  drawFx();
+  // タイトルとお店の、スキンが走るプレビュー
+  if (G.state === 'title') {
+    if (!titleEl.classList.contains('hidden')) drawPreview(titlePreview, wardrobe.wear, G.time);
+    if (shopOpen && shopTab === 'skins') for (const pv of previews) drawPreview(pv.cv, pv.id, G.time + pv.seed);
+  }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
@@ -1132,6 +1568,7 @@ requestAnimationFrame(loop);
 window.run = {
   G, p, step, draw, jump, release, slide, startRun, nextGap, makeObstacle, obstacleRects,
   bag, useRocket, useMagnet, buy, ITEMS, openShop, closeShop, ranking, registerRank, openRanking, closeRanking, rankPlace, die,
+  useSlow, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
 };

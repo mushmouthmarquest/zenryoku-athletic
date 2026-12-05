@@ -16,7 +16,7 @@
       -webkit-user-select: none; user-select: none;
       -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
     }
-    canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+    #view { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
     #title {
       position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 10px; text-align: center; padding: 0 16px; background: rgba(20, 16, 40, .55);
@@ -31,7 +31,53 @@
     #title .scores b { color: #ffe066; }
     #title .start { margin-top: 18px; font-size: clamp(18px, 3.4vw, 26px); font-weight: 700; animation: blink 1.2s infinite; }
     #title .how { margin-top: 10px; font-size: clamp(11px, 2vw, 14px); color: #c9c3e6; max-width: 640px; line-height: 1.6; }
-    #title.hidden, #shop.hidden, #hud.hidden, #rankIn.hidden, #ranking.hidden { display: none; }
+    #title.hidden, #shop.hidden, #hud.hidden, #rankIn.hidden, #ranking.hidden, #medals.hidden,
+    #cards.hidden, #skinCards.hidden { display: none; }
+    #title .medalBtn { background: linear-gradient(#ffb347, #e0731c); box-shadow: 0 4px 0 #8a3f00, 0 8px 16px rgba(0,0,0,.35); }
+    #title .medalBtn span { font-size: .75em; opacity: .9; }
+    #title .wear { display: flex; align-items: center; gap: 6px; font-size: clamp(12px, 2.2vw, 15px); color: #fde7d9; }
+    #wearPreview { width: 64px; height: 48px; }
+    .tabs { display: flex; gap: 8px; }
+    .tabs button {
+      font-size: 16px; font-weight: 800; padding: 6px 18px; border-radius: 999px; border: 2px solid #ffe066;
+      background: transparent; color: #ffe066;
+    }
+    .tabs button.on { background: #ffe066; color: #3a2400; }
+    #skinCards { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 980px; }
+    .card.skin { width: clamp(108px, 14.5vw, 150px); padding: 6px 6px 8px; }
+    .card.skin .name { font-size: clamp(13px, 2vw, 16px); }
+    .card.skin .text { font-size: clamp(10px, 1.4vw, 12px); min-height: 3.6em; }
+    .card.skin .price { font-size: clamp(13px, 2vw, 17px); }
+    .card.skin .preview { width: 100%; height: auto; aspect-ratio: 4 / 3; background: radial-gradient(circle at 50% 70%, #4a3f8a, #1d1840); border-radius: 10px; }
+    .card.skin.wearing { border-color: #7ef0a0; box-shadow: 0 0 14px rgba(126,240,160,.6); }
+    #medalGrid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px;
+      width: min(94vw, 900px); max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+    }
+    .mcell { background: rgba(255,255,255,.07); border-radius: 12px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .mcell.locked { opacity: .55; }
+    .mname { font-size: 13px; font-weight: 800; line-height: 1.3; }
+    .mhint { font-size: 11px; color: #c9c3e6; }
+    .medal {
+      width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px;
+      box-shadow: inset 0 -4px 0 rgba(0,0,0,.25), 0 2px 6px rgba(0,0,0,.4); flex: none;
+    }
+    .medal.gold { background: radial-gradient(circle at 35% 30%, #fff6b0, #f2b705 55%, #b07d00); }
+    .medal.silver { background: radial-gradient(circle at 35% 30%, #ffffff, #c9d1dc 55%, #7f8a99); }
+    .medal.bronze { background: radial-gradient(circle at 35% 30%, #ffd9b0, #c8793a 55%, #7a4316); }
+    .medal.none { background: #3a3458; color: #8a84ad; font-weight: 900; }
+    .toast {
+      position: fixed; left: 50%; top: 0; transform: translate(-50%, -130%); z-index: 20; pointer-events: none;
+      display: flex; align-items: center; gap: 10px; padding: 8px 18px 8px 10px; border-radius: 0 0 18px 18px;
+      background: linear-gradient(#2b2363, #171236); border: 3px solid #ffe066; border-top: 0; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+      transition: transform .45s cubic-bezier(.2, 1.4, .4, 1);
+    }
+    .toast.show { transform: translate(-50%, 0); }
+    .toast.silver { border-color: #dfe6ee; } .toast.bronze { border-color: #e09a5c; }
+    .toast .tt { display: flex; flex-direction: column; }
+    .toast small { font-size: 12px; color: #ffe066; font-weight: 800; }
+    .toast b { font-size: clamp(16px, 3vw, 22px); white-space: nowrap; }
+    #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 30; }
     #title .btnRow { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
     #title .rankBtn {
       margin-top: 10px; font-size: clamp(16px, 3vw, 22px); font-weight: 800; color: #fff;
@@ -126,6 +172,22 @@
       #rankTable { font-size: 13px; }
       #rankTable td { padding: 1px 10px; }
       .panel .back { font-size: 16px; padding: 4px 26px; }
+      .tabs button { font-size: 14px; padding: 3px 14px; }
+      #cards { gap: 6px; flex-wrap: nowrap; }
+      #cards .card { width: 118px; padding: 5px 5px 6px; }
+      #cards .card .icon { font-size: 24px; }
+      #cards .card .name { font-size: 13px; }
+      #cards .card .text { font-size: 10px; line-height: 1.35; }
+      #cards .card .price { font-size: 15px; }
+      #cards .card .have { font-size: 10px; }
+      .card.skin { width: 112px; }
+      .card.skin .text { display: none; }
+      .card.skin .preview { aspect-ratio: 16 / 9; }
+      #title .wear { display: none; }
+      #medalGrid { max-height: 58vh; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+      .mcell { padding: 4px; }
+      .medal { width: 32px; height: 32px; font-size: 17px; }
+      .itemBtn { width: 52px; height: 52px; font-size: 24px; }
     }
     .itemBtn.active { border-color: #ffe066; box-shadow: 0 0 14px #ffe066; }
     @keyframes blink { 50% { opacity: .3; } }
@@ -143,7 +205,9 @@
     <div class="btnRow">
       <button class="shopBtn" id="shopBtn">🛒 お店（★ <span id="titleStars">0</span>）</button>
       <button class="rankBtn" id="rankBtn">🏆 ランキング</button>
+      <button class="rankBtn medalBtn" id="medalBtn">🏅 メダル <span id="medalCount"></span></button>
     </div>
+    <div class="wear"><canvas id="wearPreview" width="96" height="72"></canvas><span>着ている服：<b id="wearName"></b></span></div>
     <div class="bag" id="bagText"></div>
     <div class="start" id="startText"></div>
     <div class="how" id="howText"></div>
@@ -151,7 +215,9 @@
   <div id="shop" class="hidden">
     <h2>お店</h2>
     <div class="wallet">持っている星 ★ <b id="shopStars">0</b></div>
+    <div class="tabs"><button id="tabItems" class="on">🎒 アイテム</button><button id="tabSkins">👕 着替え</button></div>
     <div id="cards"></div>
+    <div id="skinCards" class="hidden"></div>
     <div id="shopMsg"></div>
     <button id="shopBack">戻る</button>
   </div>
@@ -168,10 +234,19 @@
     <div id="rankEmpty">まだ記録が無いよ。走ってみよう！</div>
     <button class="back" id="rankBack">戻る</button>
   </div>
+  <div id="medals" class="panel hidden">
+    <h2>🏅 メダル</h2>
+    <div id="medalTotal"></div>
+    <div id="medalGrid"></div>
+    <button class="back" id="medalBack">戻る</button>
+  </div>
+  <div id="medalToast" class="toast"></div>
+  <canvas id="fx"></canvas>
   <div id="hud" class="hidden">
     <div id="hudStars">★ 0</div>
     <button class="itemBtn off" id="btnRocket">🚀<span>0</span></button>
     <button class="itemBtn off" id="btnMagnet">🧲<span>0</span></button>
+    <button class="itemBtn off" id="btnSlow">⏱️<span>0</span></button>
   </div>
   <script type="module" src="main.js"></script>
 </body>

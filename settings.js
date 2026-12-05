@@ -38,4 +38,18 @@ export const settings = {
   rocketTime: 3,       // ロケットで飛んでいる秒数
   rocketBoost: 3,      // ロケット中は何倍の速さで進むか
   magnetTime: 10,      // 磁石が効いている秒数
+  slowPrice: 4,        // ⏱️ スロー時計の値段
+  slowTime: 5,         // スロー時計が効いている秒数
+  shoesPrice: 4,       // 👟 ジャンプ靴の値段（その回だけ三段ジャンプ）
+  cloverPrice: 6,      // 🍀 幸運の四つ葉の値段（その回だけ星が 2 倍）
+
+  // --- 着替え（スキン）の値段。見た目だけで、速さは変わらない ---
+  fishPrice: 50,       // 半魚人
+  ninjaPrice: 100,     // 忍者
+  steamPrice: 150,     // スチームマン
+  sentinelPrice: 500,  // センチネル
+  goldPrice: 1000,     // 伝説のランナー
+
+  // --- メダル ---
+  fullMarathon: 42195, // フルマラソンのメダルの点数（本物は 42.195 キロ）。ハーフはこの半分
 };
