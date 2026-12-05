@@ -71,12 +71,20 @@ function body(ctx, skin, st, ghost = false) {
   const s = Math.sin(st.phase), c = Math.cos(st.phase);
   const hipX = cx, hipY = y - 24;
   const shoulderY = y - 44;
-  if (!ghost && skin === 'ninja') scarf(ctx, hipX - 1, shoulderY - 6, time, 1);
+  if (!ghost && skin === 'ninja') scarf(ctx, hipX - 1, shoulderY - 6, time, 1, !!st.swim);
   if (!ghost && skin === 'steam') smokestack(ctx, hipX - 7, shoulderY);
-  if (!ghost && skin === 'fish') backFin(ctx, hipX - 3, shoulderY + 4, time);
+  if (!ghost && skin === 'fish') backFin(ctx, hipX - 3, shoulderY + 4, st.swim ? time * 2.5 : time, st.swim ? 2.5 : 1);
 
   let feet;
-  if (air) {
+  if (st.swim) {
+    // 泳ぐ（体ごと横に回して描くので、ここではバタ足だけ。足は後ろへのびる）
+    const k = Math.sin(st.phase * 1.6) * 5;
+    limb(ctx, hipX, hipY, hipX + k * 0.5, hipY + 11, hipX + k, y - 1, C.pants, 6 * thin);
+    limb(ctx, hipX, hipY, hipX - k * 0.5, hipY + 11, hipX - k, y - 1, C.pants, 6 * thin);
+    ctx.fillStyle = C.shoe;
+    ctx.fillRect(hipX + k - 3, y - 3, 7, 4); ctx.fillRect(hipX - k - 3, y - 3, 7, 4);
+    feet = [[hipX + k, y - 2], [hipX - k, y - 2]];
+  } else if (air) {
     limb(ctx, hipX, hipY, hipX + 10, hipY + 6, hipX + 4, hipY + 18, C.pants, 6 * thin);
     limb(ctx, hipX, hipY, hipX - 6, hipY + 10, hipX - 14, hipY + 14, C.pants, 6 * thin);
     ctx.fillStyle = C.shoe; ctx.fillRect(hipX + 1, hipY + 16, 7, 4); ctx.fillRect(hipX - 18, hipY + 12, 7, 4);
@@ -98,6 +106,16 @@ function body(ctx, skin, st, ghost = false) {
   ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(hipX + 4, shoulderY); ctx.stroke();
   if (!ghost) torsoDetail(ctx, skin, hipX, hipY, hipX + 4, shoulderY, time);
   // 腕
+  if (st.swim) {
+    // 平泳ぎのように、頭の先（回したあとの前）へのばして、かく
+    const sw = st.stroke || 0; // 1 → 0：かいた直後ほど大きく開く
+    for (const side of [-1, 1]) {
+      const open = 6 + sw * 10;
+      limb(ctx, hipX + 4, shoulderY + 2, hipX + 4 + side * open, shoulderY - 8, hipX + 4 + side * (open * 0.4), shoulderY - 18 + sw * 8, C.arm, 4 * thin);
+    }
+    head(ctx, skin, C, hipX + 6, shoulderY - 10, time, ghost, 0);
+    return;
+  }
   const a = air ? -0.8 : s;
   limb(ctx, hipX + 4, shoulderY + 2, hipX + 4 - a * 10, shoulderY + 12, hipX + 8 - a * 14, shoulderY + 4 + Math.abs(a) * 6, C.arm, 4 * thin);
   limb(ctx, hipX + 4, shoulderY + 2, hipX + 4 + a * 10, shoulderY + 12, hipX + 8 + a * 14, shoulderY + 4 + Math.abs(a) * 6, C.arm, 4 * thin);
@@ -248,11 +266,14 @@ function head(ctx, skin, C, x, y, time, ghost, tilt) {
 }
 
 // 忍者のマフラー（後ろに長くなびく）
-function scarf(ctx, x, y, time, len) {
+function scarf(ctx, x, y, time, len, swim = false) {
   ctx.strokeStyle = '#d62828'; ctx.lineWidth = 3.2;
   ctx.beginPath(); ctx.moveTo(x, y);
   for (let i = 1; i <= 8; i++) {
-    ctx.lineTo(x - i * 4.5 * len, y + i * 0.9 + Math.sin(time * 14 - i * 0.8) * (1 + i * 0.6));
+    const wave = Math.sin(time * 14 - i * 0.8) * (1 + i * 0.6);
+    // 泳ぐ時は体を横に回して描くので、足の方（下）へなびかせる
+    if (swim) ctx.lineTo(x - 3 + wave, y + i * 5 * len);
+    else ctx.lineTo(x - i * 4.5 * len, y + i * 0.9 + wave);
   }
   ctx.stroke();
 }
@@ -273,9 +294,9 @@ function pistons(ctx, hipX, hipY, s) {
   ctx.beginPath(); ctx.moveTo(hipX - 2, hipY + 2); ctx.lineTo(hipX + s * 6, hipY + 13); ctx.stroke();
 }
 // 半魚人の背びれ
-function backFin(ctx, x, y, time) {
+function backFin(ctx, x, y, time, flap = 1) {
   ctx.fillStyle = '#ff8a5c';
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 9, y + 4 + Math.sin(time * 10) * 1.5); ctx.lineTo(x - 1, y + 14); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 9 - (flap - 1) * 2 * (1 + Math.sin(time * 10)), y + 4 + Math.sin(time * 10) * 1.5 * flap); ctx.lineTo(x - 1, y + 14); ctx.fill();
 }
 // ジャンプ靴の羽
 function wing(ctx, x, y, time) {

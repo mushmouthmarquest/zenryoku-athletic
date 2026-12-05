@@ -15,6 +15,8 @@ export const MEDALS = [
   { id: 'rocket', icon: '🚀', tier: 'bronze', name: '初めて空を飛んだ！', hint: 'ロケットを使う' },
   { id: 'shield', icon: '🛡️', tier: 'bronze', name: 'バリアに助けられた！', hint: 'バリアでぶつかっても助かる' },
   { id: 'tramp', icon: '🤸', tier: 'bronze', name: '大ジャンプ！', hint: 'トランポリンで跳ぶ' },
+  { id: 'sea', icon: '🌊', tier: 'bronze', name: 'はじめての海', hint: '走っていると来る海に入る' },
+  { id: 'treasure', icon: '🎁', tier: 'silver', name: '宝さがし', hint: '海の底の宝箱を開ける' },
   { id: 'night', icon: '🌙', tier: 'silver', name: '夜のランナー', hint: '一番速くなるまで走る' },
   { id: 'dress', icon: '👕', tier: 'bronze', name: '初めての着替え', hint: 'お店でスキンに着替える' },
   { id: 'allskins', icon: '👑', tier: 'gold', name: '衣装コンプリート', hint: 'スキンを全部集める' },

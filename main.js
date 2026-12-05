@@ -146,6 +146,14 @@ const sfx = {
     const notes = [[523, 0], [659, 110], [784, 220], [1047, 330], [784, 480], [1047, 560]];
     for (const [f, d] of notes) setTimeout(() => { tone('square', f, f, 0.16, 0.06); tone('triangle', f / 2, f / 2, 0.18, 0.1); }, d);
   },
+  // 海
+  waveWarn: () => { noise(1.2, 0.18, 600); tone('sine', 220, 330, 0.5, 0.08); },
+  splash: () => { noise(1.1, 0.55, 900); noise(0.5, 0.3, 3000, 'highpass'); tone('sine', 240, 60, 0.7, 0.2); },
+  surface: () => { for (let i = 0; i < 8; i++) setTimeout(() => tone('sine', 400 + Math.random() * 600, 1200 + Math.random() * 800, 0.07, 0.07), i * 60); setTimeout(() => { noise(0.2, 0.35, 1500); tone('triangle', 700, 350, 0.2, 0.12); }, 500); },
+  bubble: () => { tone('sine', 320, 1000, 0.08, 0.13); },
+  puffUp: () => { tone('triangle', 180, 620, 0.35, 0.12); },
+  chest: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.14, 0.13), i * 70)); },
+  shark: () => { tone('sawtooth', 110, 104, 0.35, 0.07); setTimeout(() => tone('sawtooth', 117, 110, 0.35, 0.07), 380); },
   wear: () => { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.01, 0.1, 0.12), i * 50)); },
 };
 // スキンごとのジャンプの音
@@ -552,6 +560,458 @@ function hitHammer(o, b) {
   return false;
 }
 
+// ================= 海 =================
+// 走っていると、ときどき海の中の区間になる。大波で潜って、泡で陸に戻る
+const SEA_TOP = 70;               // 水面の高さ
+const SURF = SEA_TOP + 30;        // 泳いでいる時の p.y の一番上（体が水面から出ない）
+const SWIM_FALL = 240;            // 沈む速さの上限
+const seaFish = Array.from({ length: 14 }, () => ({ x: srand() * 2000, y: 110 + srand() * 120, s: 0.5 + srand() * 0.7, ph: srand() * 6 }));
+const seaWeeds = Array.from({ length: 30 }, (_, i) => ({ x: i * 80 + srand() * 50, h: 30 + srand() * 50, ph: srand() * 6 }));
+const seaBubbles = Array.from({ length: 40 }, () => ({ x: srand(), y: srand(), r: 1 + srand() * 2.5, v: 0.05 + srand() * 0.08 }));
+
+// 海の色（t：0 = 夕方、1 = 夜）
+const SEA_PAL = {
+  top: ['#3fc1e0', '#0d3a66'],
+  mid: ['#127bb8', '#082650'],
+  deep: ['#0a3f78', '#030d26'],
+  ridge: ['#0c5a8e', '#061a3a'],
+  sand: ['#e3c47e', '#4a4560'],
+  sandDark: ['#c9a660', '#363247'],
+  weed: ['#2f9a6a', '#173d3a'],
+};
+const seaCol = (k, t) => mix(SEA_PAL[k][0], SEA_PAL[k][1], t);
+
+function drawSea(scroll, night, time) {
+  // 水の色
+  const g = ctx.createLinearGradient(0, -offsetY, 0, GROUND);
+  g.addColorStop(0, seaCol('top', night));
+  g.addColorStop(0.45, seaCol('mid', night));
+  g.addColorStop(1, seaCol('deep', night));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, -offsetY, W, viewH);
+
+  // 水面（下から見上げた、ゆらゆらした明るい帯）
+  ctx.fillStyle = `rgba(200,245,255,${0.35 - night * 0.2})`;
+  ctx.beginPath();
+  ctx.moveTo(0, -offsetY);
+  for (let x = 0; x <= W + 10; x += 10) ctx.lineTo(x, SEA_TOP + Math.sin(x * 0.03 + time * 2.2) * 4 + Math.sin(x * 0.011 - time * 1.3) * 3);
+  ctx.lineTo(W, -offsetY);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(255,255,255,${0.6 - night * 0.3})`; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let x = 0; x <= W + 10; x += 10) ctx.lineTo(x, SEA_TOP + Math.sin(x * 0.03 + time * 2.2) * 4 + Math.sin(x * 0.011 - time * 1.3) * 3);
+  ctx.stroke();
+
+  // 差しこむ光の筋
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 5; i++) {
+    const x = ((i * 260 - scroll * 0.08 + Math.sin(time * 0.4 + i) * 30) % (W + 300) + W + 300) % (W + 300) - 150;
+    const a = (0.07 + Math.sin(time * 0.9 + i * 2) * 0.03) * (1 - night * 0.7);
+    const lg = ctx.createLinearGradient(0, SEA_TOP, 0, GROUND);
+    lg.addColorStop(0, `rgba(210,250,255,${a})`); lg.addColorStop(1, 'rgba(210,250,255,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.moveTo(x, SEA_TOP); ctx.lineTo(x + 50, SEA_TOP); ctx.lineTo(x + 140, GROUND); ctx.lineTo(x + 60, GROUND); ctx.fill();
+  }
+  ctx.restore();
+
+  // 遠くの岩山
+  drawRidge(midRidge, scroll * 0.15, 245, seaCol('ridge', night));
+
+  // 遠くの魚の群れ
+  ctx.fillStyle = `rgba(${night > 0.5 ? '120,170,220' : '200,240,255'},0.45)`;
+  for (const f of seaFish) {
+    const span = 2000;
+    const x = ((f.x - scroll * 0.3 - time * 30 * f.s) % span + span) % span - 100;
+    if (x > W + 20) continue;
+    const y = f.y + Math.sin(time * 1.5 + f.ph) * 8;
+    for (let k = 0; k < 3; k++) {
+      const fx = x + k * 14 * f.s, fy = y + (k % 2) * 8 * f.s;
+      ctx.beginPath(); ctx.ellipse(fx, fy, 6 * f.s, 2.5 * f.s, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(fx + 5 * f.s, fy); ctx.lineTo(fx + 9 * f.s, fy - 3 * f.s); ctx.lineTo(fx + 9 * f.s, fy + 3 * f.s); ctx.fill();
+    }
+  }
+
+  // 海藻（ゆらゆら）
+  ctx.strokeStyle = seaCol('weed', night); ctx.lineWidth = 4; ctx.lineCap = 'round';
+  const span = 2400;
+  for (const w of seaWeeds) {
+    const x = ((w.x - scroll * 0.6) % span + span) % span - 40;
+    if (x > W + 40) continue;
+    ctx.beginPath(); ctx.moveTo(x, GROUND);
+    for (let k = 1; k <= 5; k++) ctx.lineTo(x + Math.sin(time * 1.8 + w.ph + k * 0.7) * k * 2, GROUND - (w.h * k) / 5);
+    ctx.stroke();
+  }
+
+  // 砂の海底
+  const sg = ctx.createLinearGradient(0, GROUND, 0, H);
+  sg.addColorStop(0, seaCol('sand', night)); sg.addColorStop(1, seaCol('sandDark', night));
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, GROUND, W, H - GROUND + 40);
+  ctx.fillStyle = seaCol('sandDark', night);
+  for (let k = Math.floor(scroll / 38) * 38 - scroll; k < W; k += 38) {
+    const kk = Math.round(k + scroll);
+    ctx.beginPath(); ctx.ellipse(k + (kk % 17), GROUND + 14 + ((kk / 38) % 3) * 12, 9, 2, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // 海底のゆらめく光
+  ctx.fillStyle = `rgba(255,255,230,${0.12 - night * 0.08})`;
+  for (let i = 0; i < 10; i++) {
+    const x = ((i * 97 - scroll * 1.0 + Math.sin(time * 2 + i) * 12) % (W + 60) + W + 60) % (W + 60) - 30;
+    ctx.beginPath(); ctx.ellipse(x, GROUND + 4, 16, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // のぼっていく泡
+  ctx.strokeStyle = 'rgba(220,250,255,0.5)'; ctx.lineWidth = 1;
+  for (const b of seaBubbles) {
+    const y = GROUND - (((b.y + time * b.v) % 1) * (GROUND - SEA_TOP));
+    const x = ((b.x * (W + 100) - scroll * 0.4 + Math.sin(time * 3 + b.y * 20) * 4) % (W + 100) + W + 100) % (W + 100) - 50;
+    ctx.beginPath(); ctx.arc(x, y, b.r, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+// 海の障害物
+// rock：海底から生えた岩とサンゴ（bottom）・上から下がった岩（top）・上下で門のようになった岩（gate）
+// jelly：クラゲ / puffer：フグ / shark：サメ / chest：宝箱
+const jellyY = (o) => o.baseY + Math.sin(G.time * 1.6 + o.ph) * 45;
+function seaGapTime() { return 0.95; } // 上から下まで泳いで動くのにかかる時間（約）
+function nextSeaGap(speed, o) {
+  const flow = speed * settings.seaSpeed;
+  let gap = flow * seaGapTime() + 70 + flow * (0.15 + Math.random() * 0.7) * settings.obstacleGap;
+  if (o && o.kind === 'shark') gap += flow * 0.5;
+  return gap;
+}
+function makeSeaObstacle(x, speed, score) {
+  const pool = ['bottom', 'bottom', 'top', 'jelly', 'jelly', 'puffer', 'puffer'];
+  if (score > 2500) pool.push('gate', 'gate');
+  if (G.seaCount >= 2) pool.push('shark', 'shark');
+  let kind = pool[Math.floor(Math.random() * pool.length)];
+  if (G.seaChests < 2 && G.seaSpawned > 2 && Math.random() < 0.12) kind = 'chest';
+  G.seaSpawned++;
+  const mid = () => SEA_TOP + 60 + Math.random() * (GROUND - SEA_TOP - 120);
+  switch (kind) {
+    case 'bottom': return { kind: 'rock', x, w: 46, bottomH: 40 + Math.random() * 60, topY: null, seed: Math.random() * 100 };
+    case 'top': return { kind: 'rock', x, w: 46, bottomH: 0, topY: SEA_TOP + 60 + Math.random() * 40, seed: Math.random() * 100 };
+    case 'gate': {
+      // すき間 130 の門
+      const c = SEA_TOP + 80 + Math.random() * (GROUND - SEA_TOP - 160);
+      return { kind: 'rock', x, w: 46, bottomH: GROUND - (c + 65), topY: c - 65, seed: Math.random() * 100 };
+    }
+    case 'jelly': return { kind: 'jelly', x, w: 30, baseY: SEA_TOP + 75 + Math.random() * (GROUND - SEA_TOP - 150), ph: Math.random() * 6 };
+    case 'puffer': return { kind: 'puffer', x, w: 36, y: mid(), r: 10, ph: Math.random() * 6, puffed: false };
+    case 'shark': {
+      // 向かってくる。来るのが早いぶん、最初は奥に置く
+      const roll = 170, flow = speed * settings.seaSpeed;
+      return { kind: 'shark', x: x + roll * Math.max(0, x - PX) / flow, w: 84, y: mid(), roll, warned: false };
+    }
+    case 'chest': G.seaChests++; return { kind: 'chest', x, w: 34, open: false };
+  }
+}
+// 当たり判定。四角は { x, y, w, h }、丸は { cx, cy, r }
+function seaHitShapes(o) {
+  switch (o.kind) {
+    case 'rock': {
+      const out = [];
+      if (o.bottomH > 0) out.push({ x: o.x + 5, y: GROUND - o.bottomH + 4, w: o.w - 10, h: o.bottomH });
+      if (o.topY !== null) out.push({ x: o.x + 5, y: -400, w: o.w - 10, h: o.topY + 400 - 4 });
+      return out;
+    }
+    case 'jelly': return [{ cx: o.x + 15, cy: jellyY(o), r: 12 }];
+    case 'puffer': return [{ cx: o.x + 18, cy: o.y + Math.sin(G.time * 2 + o.ph) * 6, r: o.r * 0.85 }];
+    case 'shark': return [{ x: o.x + 8, y: o.y - 8, w: 60, h: 16 }];
+    default: return [];
+  }
+}
+function boxHit(b, s) {
+  if (s.r !== undefined) {
+    const nx = clamp(s.cx, b.x, b.x + b.w), ny = clamp(s.cy, b.y, b.y + b.h);
+    return (s.cx - nx) ** 2 + (s.cy - ny) ** 2 < s.r * s.r;
+  }
+  return b.x < s.x + s.w && b.x + b.w > s.x && b.y < s.y + s.h && b.y + b.h > s.y;
+}
+// 星を、泡と一緒に波の形に並べる
+function placeSeaStars(from, gap) {
+  const n = 5, space = 30;
+  const start = from + gap / 2 - ((n - 1) * space) / 2;
+  if (start < from + 20) return;
+  const cy = SEA_TOP + 70 + Math.random() * (GROUND - SEA_TOP - 130);
+  const ph = Math.random() * 6;
+  for (let i = 0; i < n; i++) G.stars.push({ x: start + i * space, y: cy + Math.sin(ph + i * 0.9) * 25, taken: false, t: 0 });
+}
+
+function drawSeaObstacle(o, night) {
+  const dark = (a, b) => mix(a, b, night);
+  switch (o.kind) {
+    case 'rock': {
+      const r = makeRandom(Math.floor(o.seed * 1000));
+      if (o.bottomH > 0) {
+        const top = GROUND - o.bottomH;
+        ctx.fillStyle = dark('#5d5478', '#262238');
+        ctx.beginPath(); ctx.moveTo(o.x - 4, GROUND + 4);
+        ctx.lineTo(o.x, top + 14); ctx.quadraticCurveTo(o.x + 4, top, o.x + 18, top + 2);
+        ctx.quadraticCurveTo(o.x + 34, top - 3, o.x + o.w - 2, top + 12); ctx.lineTo(o.x + o.w + 4, GROUND + 4); ctx.fill();
+        ctx.fillStyle = dark('#443c5c', '#1b1829');
+        for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(o.x + 8 + r() * 30, top + 18 + r() * (o.bottomH - 22), 3 + r() * 3, 0, Math.PI * 2); ctx.fill(); }
+        // 上に生えたサンゴ
+        ctx.strokeStyle = dark('#ff6f91', '#6a2a48'); ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const bx = o.x + 8 + i * 14, by = top + 4;
+          const sway = Math.sin(G.time * 2 + i + o.seed) * 1.5;
+          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + sway, by - 14);
+          ctx.moveTo(bx + sway * 0.5, by - 7); ctx.lineTo(bx - 5 + sway, by - 13);
+          ctx.moveTo(bx + sway * 0.7, by - 10); ctx.lineTo(bx + 5 + sway, by - 18);
+          ctx.stroke();
+        }
+      }
+      if (o.topY !== null) {
+        // 上から下がった岩（水面の上から）
+        ctx.fillStyle = dark('#4e4668', '#211d31');
+        ctx.beginPath(); ctx.moveTo(o.x - 4, -offsetY);
+        ctx.lineTo(o.x, o.topY - 16);
+        for (let i = 0; i <= 4; i++) ctx.lineTo(o.x + (o.w / 4) * i, o.topY - (i % 2 ? 0 : 10) - r() * 4);
+        ctx.lineTo(o.x + o.w + 4, -offsetY); ctx.fill();
+        // 下がった海藻
+        ctx.strokeStyle = dark('#3fae78', '#1a4a3c'); ctx.lineWidth = 2.5;
+        for (let i = 0; i < 3; i++) {
+          const bx = o.x + 8 + i * 15;
+          ctx.beginPath(); ctx.moveTo(bx, o.topY - 8);
+          for (let k = 1; k <= 4; k++) ctx.lineTo(bx + Math.sin(G.time * 2.2 + k + i) * 3, o.topY - 8 + k * 6);
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+    case 'jelly': {
+      const cx = o.x + 15, cy = jellyY(o);
+      const pulse = 1 + Math.sin(G.time * 5 + o.ph) * 0.08;
+      ctx.save();
+      ctx.shadowColor = '#ff9be0'; ctx.shadowBlur = 12;
+      ctx.fillStyle = `rgba(255,${night > 0.5 ? 140 : 170},230,0.78)`;
+      ctx.beginPath(); ctx.ellipse(cx, cy, 15 * pulse, 12 / pulse, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,.5)';
+      ctx.beginPath(); ctx.ellipse(cx - 5, cy - 6, 4, 2.5, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,190,240,.75)'; ctx.lineWidth = 1.6;
+      for (let i = 0; i < 4; i++) {
+        const tx = cx - 9 + i * 6;
+        ctx.beginPath(); ctx.moveTo(tx, cy);
+        for (let k = 1; k <= 4; k++) ctx.lineTo(tx + Math.sin(G.time * 4 + k + i) * 2.5, cy + k * 6);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'puffer': {
+      const cx = o.x + 18, cy = o.y + Math.sin(G.time * 2 + o.ph) * 6, r = o.r;
+      // とげ（ふくらむと出る）
+      if (r > 13) {
+        ctx.strokeStyle = dark('#d9a030', '#6a5020'); ctx.lineWidth = 2;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.lineTo(cx + Math.cos(a) * (r + 5), cy + Math.sin(a) * (r + 5)); ctx.stroke();
+        }
+      }
+      ctx.fillStyle = dark('#ffc94a', '#7a6230');
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = dark('#fff1c0', '#9a8a60');
+      ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.35, r * 0.75, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+      // しっぽ（右を向いて泳いでくる＝しっぽは右）
+      ctx.fillStyle = dark('#f0a830', '#6a5020');
+      ctx.beginPath(); ctx.moveTo(cx + r - 2, cy); ctx.lineTo(cx + r + 9, cy - 6 + Math.sin(G.time * 12) * 2); ctx.lineTo(cx + r + 9, cy + 6 - Math.sin(G.time * 12) * 2); ctx.fill();
+      // 目と口
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx - r * 0.45, cy - r * 0.25, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(cx - r * 0.5, cy - r * 0.25, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#7a3a20'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(cx - r + 3, cy + 2, 2.5, 0, Math.PI * 2); ctx.stroke();
+      break;
+    }
+    case 'shark': {
+      const x = o.x, y = o.y;
+      const tail = Math.sin(G.time * 10) * 4;
+      ctx.fillStyle = dark('#8a9bb0', '#3a4458');
+      // しっぽ
+      ctx.beginPath(); ctx.moveTo(x + 66, y); ctx.lineTo(x + 84, y - 14 + tail); ctx.lineTo(x + 78, y + tail * 0.3); ctx.lineTo(x + 84, y + 12 + tail); ctx.fill();
+      // せびれ・むなびれ
+      ctx.beginPath(); ctx.moveTo(x + 30, y - 9); ctx.lineTo(x + 42, y - 26); ctx.lineTo(x + 48, y - 8); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + 26, y + 6); ctx.lineTo(x + 34, y + 18); ctx.lineTo(x + 40, y + 6); ctx.fill();
+      // 体
+      ctx.beginPath(); ctx.ellipse(x + 38, y, 34, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = dark('#e8eef5', '#7a8496');
+      ctx.beginPath(); ctx.ellipse(x + 36, y + 4, 28, 6, 0, 0, Math.PI); ctx.fill();
+      // 目と歯
+      ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(x + 14, y - 3, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); for (let i = 0; i < 4; i++) { ctx.moveTo(x + 8 + i * 4, y + 4); ctx.lineTo(x + 10 + i * 4, y + 7); ctx.lineTo(x + 12 + i * 4, y + 4); } ctx.stroke();
+      // えら
+      ctx.strokeStyle = dark('#6a7a90', '#2a3242');
+      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(x + 22 + i * 3, y - 5); ctx.lineTo(x + 21 + i * 3, y + 3); ctx.stroke(); }
+      break;
+    }
+    case 'chest': {
+      const x = o.x, y = GROUND;
+      if (o.open) {
+        // 開いた宝箱から光
+        const lg = ctx.createRadialGradient(x + 17, y - 22, 2, x + 17, y - 22, 40);
+        lg.addColorStop(0, 'rgba(255,240,150,.8)'); lg.addColorStop(1, 'rgba(255,240,150,0)');
+        ctx.fillStyle = lg; ctx.fillRect(x - 25, y - 65, 85, 70);
+      }
+      ctx.fillStyle = dark('#9a5a2a', '#4a3020');
+      ctx.fillRect(x, y - 20, 34, 20);
+      ctx.fillStyle = dark('#ffd23f', '#8a7030');
+      ctx.fillRect(x, y - 20, 34, 3); ctx.fillRect(x + 14, y - 14, 6, 8);
+      ctx.fillRect(x, y - 20, 3, 20); ctx.fillRect(x + 31, y - 20, 3, 20);
+      ctx.fillStyle = dark('#b06a32', '#553828');
+      if (o.open) {
+        ctx.save(); ctx.translate(x, y - 20); ctx.rotate(-1.9);
+        ctx.fillRect(0, 0, 34, 10); ctx.restore();
+      } else {
+        ctx.beginPath(); ctx.moveTo(x, y - 20); ctx.quadraticCurveTo(x + 17, y - 34, x + 34, y - 20); ctx.fill();
+        ctx.fillStyle = dark('#ffd23f', '#8a7030'); ctx.fillRect(x + 15, y - 30, 4, 10);
+        // キラッ
+        const tw = Math.max(0, Math.sin(G.time * 4 + x * 0.01));
+        ctx.fillStyle = `rgba(255,255,220,${tw})`; star(x + 28, y - 30, 5 * tw + 1);
+      }
+      break;
+    }
+  }
+}
+
+// 海に入る・出る時の、画面を覆う大波と泡
+function drawWipe() {
+  if (G.sea !== 'diving' && G.sea !== 'surfacing') return;
+  const t = G.wipe;
+  const top = -offsetY;
+  if (G.sea === 'diving') {
+    // 右から左へ、大きな波が通りすぎる
+    const L = W - t * W * 2.6, band = W * 1.6;
+    const g = ctx.createLinearGradient(L, 0, L + band, 0);
+    g.addColorStop(0, '#1e88c8'); g.addColorStop(0.2, '#0f5f9e'); g.addColorStop(1, '#0a3f78');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(L + band, top);
+    for (let y = top; y <= H + 20; y += 12) ctx.lineTo(L + Math.sin(y * 0.05 + G.time * 8) * 14, y);
+    ctx.lineTo(L + band, H + 20);
+    ctx.fill();
+    // 先っぽのしぶき
+    ctx.fillStyle = 'rgba(240,252,255,.9)';
+    for (let y = top; y <= H + 20; y += 16) {
+      const x = L + Math.sin(y * 0.05 + G.time * 8) * 14;
+      ctx.beginPath(); ctx.arc(x - 2 - ((y * 7) % 10), y, 6 + ((y * 13) % 7), 0, Math.PI * 2); ctx.fill();
+    }
+  } else {
+    // 下から上へ、泡がわき上がる
+    const span = viewH;
+    const T = top + span - t * span * 2.6, band = span * 1.6;
+    const g = ctx.createLinearGradient(0, T, 0, T + band);
+    g.addColorStop(0, 'rgba(190,240,255,1)'); g.addColorStop(0.25, '#5cc0e8'); g.addColorStop(1, '#1e88c8');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, T, W, band);
+    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 40; i++) {
+      const x = (i * 97) % W + Math.sin(G.time * 5 + i) * 6;
+      const y = T - 10 + ((i * 53) % 60) - 20, r = 4 + (i * 7) % 12;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, T + band + 10 - ((i * 31) % 40), r * 0.6, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+}
+
+// 海の区間の進み方（step の中から呼ぶ）
+function stepSea(dt) {
+  const ahead = (m) => G.obs.some((o) => o.x + o.w > PX - m);
+  switch (G.sea) {
+    case 'land':
+      if (G.score >= G.nextSea && G.rocketT <= 0) {
+        G.sea = 'warn';
+        G.kmText = '🌊 海だ！もぐるぞ！'; G.kmT = 1.4;
+        sfx.waveWarn();
+        updateHud();
+      }
+      break;
+    case 'warn':
+      if (!ahead(20)) { G.sea = 'diving'; G.wipe = 0; sfx.splash(); }
+      break;
+    case 'diving':
+      G.wipe += dt / 0.9;
+      if (!G.inWater && G.wipe >= 0.5) {
+        // 波で隠れている間に、海の中へ
+        G.inWater = true; G.seaCount++; G.seaChests = 0; G.seaSpawned = 0;
+        G.obs = []; G.stars = [];
+        G.spawnX = W + G.speed * settings.seaSpeed * 1.5;
+        Object.assign(p, { y: 200, vy: 0, onGround: false, jumps: 0, holding: false, slideT: 0, stroke: 0 });
+        award('sea');
+      }
+      if (G.wipe >= 1) { G.sea = 'sea'; G.seaT = settings.seaTime; }
+      break;
+    case 'sea':
+      G.seaT -= dt;
+      if (G.seaT <= 0) G.sea = 'out';
+      break;
+    case 'out':
+      if (!ahead(30)) { G.sea = 'surfacing'; G.wipe = 0; sfx.surface(); }
+      break;
+    case 'surfacing':
+      G.wipe += dt / 0.9;
+      if (G.inWater && G.wipe >= 0.5) {
+        G.inWater = false;
+        G.obs = []; G.stars = [];
+        G.spawnX = W + G.speed * 1.0 + 150;
+        Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, slideT: 0 });
+        G.bonus += 200; G.flash = 0.6;
+        G.kmText = '🐟 海を泳ぎきった！ +200'; G.kmT = 1.4;
+        sfx.bonus();
+      }
+      if (G.wipe >= 1) {
+        G.sea = 'land';
+        G.nextSea = G.score + settings.seaEvery * (0.8 + Math.random() * 0.4);
+        updateHud();
+      }
+      break;
+  }
+}
+
+// 泳ぐ（step の中から呼ぶ）
+function stepSwim(dt) {
+  if (p.stroke > 0) p.stroke = Math.max(0, p.stroke - dt * 3);
+  p.vy = Math.min(p.vy + settings.waterGravity * dt, SWIM_FALL);
+  if (p.vy > SWIM_FALL) p.vy = SWIM_FALL;
+  p.y += p.vy * dt;
+  if (p.y < SURF) { p.y = SURF; p.vy = Math.max(p.vy, 0); }
+  if (p.y >= GROUND) {
+    if (!p.onGround) { puff(PX + 13, GROUND, 4); }
+    p.y = GROUND; p.vy = 0; p.onGround = true;
+  } else p.onGround = false;
+  // 半魚人は泡が多い
+  const fish = wardrobe.wear === 'fish';
+  if (Math.random() < dt * (fish ? 10 : 3)) emit({ x: PX + 30, y: p.y - 14, vx: -20, vy: -40, life: 1.0, r: 1.2 + Math.random() * 1.5, color: '220,250,255', g: -60, grow: 0.3 });
+}
+// 泳いで、ぶつかったか・宝箱に触ったかを調べる
+function stepSwimHits(dt) {
+  stepSwim(dt);
+  const b = playerBox();
+  for (const o of G.obs) {
+    if (o.kind === 'chest') {
+      if (!o.open && b.x < o.x + o.w && b.x + b.w > o.x && b.y + b.h > GROUND - 26) {
+        o.open = true;
+        G.bonus += 100; G.flash = 0.5;
+        addStars(5);
+        sfx.chest();
+        award('treasure');
+        for (let i = 0; i < 14; i++) emit({ x: o.x + 17, y: GROUND - 22, vx: (Math.random() - 0.5) * 160, vy: -80 - Math.random() * 120, life: 0.9, r: 1.6, color: '255,230,120', g: 120, sparkle: true });
+      }
+      continue;
+    }
+    if (G.safeT > 0) continue;
+    if (seaHitShapes(o).some((sh) => boxHit(b, sh))) { hit(o); if (G.state !== 'run') return; }
+  }
+}
+function swimStroke() {
+  p.vy = -settings.swimPower; p.stroke = 1; p.onGround = false;
+  const fish = wardrobe.wear === 'fish';
+  if (fish) jumpSounds.bubble(false); else sfx.bubble();
+  for (let i = 0; i < (fish ? 6 : 3); i++) {
+    emit({ x: PX + 4 + Math.random() * 10, y: p.y - 8 - Math.random() * 10, vx: -50 - Math.random() * 40, vy: -30 - Math.random() * 40, life: 0.9, r: 1.5 + Math.random() * 2, color: '220,250,255', g: -80, grow: 0.3 });
+  }
+}
+
 function star(x, y, r) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {
@@ -623,6 +1083,8 @@ const STAND_H = 56, SLIDE_H = 26;
 const p = { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, holdT: 0, slideT: 0, phase: 0, jumpedAt: -1 };
 
 function playerBox() {
+  // 泳いでいる時は横長
+  if (G.inWater && !p.onGround) return { x: PX - 6, y: p.y - 18, w: 42, h: 14 };
   const sliding = p.slideT > 0;
   const w = sliding ? 44 : 26, h = sliding ? SLIDE_H : STAND_H;
   // 当たり判定は少し小さめ
@@ -631,11 +1093,21 @@ function playerBox() {
 
 // 今の走る人の様子（スキンの描き方に渡す）
 const runnerState = (time) => ({
-  cx: PX + 13, y: p.y, sliding: p.slideT > 0, air: !p.onGround, phase: p.phase, time, wings: G.maxJumps > 2,
+  cx: PX + 13, y: p.y, sliding: p.slideT > 0, air: !p.onGround, phase: p.phase, time, wings: G.maxJumps > 2 && !G.inWater,
 });
 
 function drawRunner(night, time) {
   const cx = PX + 13, y = p.y;
+  if (G.inWater && !p.onGround) {
+    // 泳ぐ：体ごと横に回す（上に泳ぐ時は頭が上を向く）
+    const ang = 1.3 - clamp(-p.vy / 700, -0.3, 0.4);
+    ctx.save();
+    ctx.translate(PX + 12, p.y - 11);
+    ctx.rotate(ang);
+    drawRunnerSkin(ctx, wardrobe.wear, { ...runnerState(time), cx: 0, y: 24, air: true, swim: true, stroke: p.stroke || 0 });
+    ctx.restore();
+    return;
+  }
   // 影
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   const shadowW = p.onGround ? 16 : clamp(16 - (GROUND - y) / 12, 6, 16);
@@ -661,7 +1133,7 @@ function drawRocketPack(time) {
 
 // バリア（体のまわりの光の玉）
 function drawShield(time) {
-  const cx = PX + 13, cy = p.y - (p.slideT > 0 ? 14 : 28);
+  const cx = PX + 13, cy = p.y - (G.inWater && !p.onGround ? 11 : p.slideT > 0 ? 14 : 28);
   const r = 40 + Math.sin(time * 6) * 2;
   const blink = G.safeT > 0 ? (Math.sin(time * 40) > 0 ? 1 : 0.3) : 1;
   const g = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, r);
@@ -715,6 +1187,14 @@ const G = {
   starMul: 1,      // 星の倍率（幸運の四つ葉で 2）
   nextKm: 1000,    // 次に「○ キロ！」を出す点数
   kmT: 0, kmText: '',
+  sea: 'land',     // 海の区間の段階：land（陸）/ warn（予告）/ diving（潜る途中）/ sea（海の中）/ out（出る前）/ surfacing（上がる途中）
+  inWater: false,  // 今、海の中か
+  seaT: 0,         // 海の中の残り時間
+  nextSea: settings.seaFirst, // 次に海が来る点数
+  seaCount: 0,     // この回で何回目の海か
+  seaChests: 0, seaSpawned: 0,
+  wipe: 0,         // 大波・泡の演出の進み（0 → 1）
+  waterMul: 1,     // 海の中で流れる速さの倍率
 };
 
 function resetRun() {
@@ -723,6 +1203,7 @@ function resetRun() {
   G.obs = []; G.stars = []; G.runStars = 0;
   G.rocketT = 0; G.boost = 1; G.magnetT = 0; G.shield = false; G.safeT = 0;
   G.slowT = 0; G.slowMul = 1; G.maxJumps = 2; G.starMul = 1; G.nextKm = 1000; G.kmT = 0;
+  G.sea = 'land'; G.inWater = false; G.seaT = 0; G.nextSea = settings.seaFirst; G.seaCount = 0; G.wipe = 0; G.waterMul = 1;
   G.spawnX = W + 300; // 最初の障害物まで少し余裕を持たせる
   G.nextPing = 100;
   Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, holdT: 0, slideT: 0, jumpedAt: -1 });
@@ -746,7 +1227,7 @@ function startRun() {
 
 // ================= アイテムを使う =================
 function useRocket() {
-  if (G.state !== 'run' || bag.rocket <= 0 || G.rocketT > 0) return;
+  if (G.state !== 'run' || bag.rocket <= 0 || G.rocketT > 0 || G.sea !== 'land') return; // 海の中と切りかわり中は使えない
   bag.rocket--; saveShop();
   G.rocketT = settings.rocketTime;
   p.slideT = 0; p.onGround = false; p.vy = 0; p.jumps = 2; p.holding = false;
@@ -815,6 +1296,7 @@ function backToTitle() {
 // ================= 操作 =================
 function jump() {
   if (G.state !== 'run' || G.rocketT > 0) return;
+  if (G.inWater) { swimStroke(); return; }
   if (p.onGround) {
     p.vy = -settings.jumpPower;
     p.onGround = false; p.jumps = 1; p.holding = true; p.holdT = 0;
@@ -831,6 +1313,7 @@ function jump() {
 function release() { p.holding = false; }
 function slide() {
   if (G.state !== 'run' || G.rocketT > 0) return;
+  if (G.inWater) { if (!p.onGround) { p.vy = Math.max(p.vy, 420); p.stroke = 0; } return; } // 海の中ではすっと潜る
   // ジャンプした直後（0.2 秒以内）に下へスワイプしたら、ジャンプを取り消してスライディング
   if (!p.onGround && G.time - p.jumpedAt < 0.2 && p.jumps === 1 && GROUND - p.y < 40) {
     p.y = GROUND; p.vy = 0; p.onGround = true; p.jumps = 0;
@@ -919,7 +1402,9 @@ function step(dt) {
   const slowTo = G.slowT > 0 ? 0.5 : 1;
   G.slowMul += (slowTo - G.slowMul) * Math.min(1, dt * 5);
   if (G.slowT > 0) { G.slowT -= dt; if (G.slowT <= 0) updateHud(); }
-  const flow = G.boost * G.slowMul;
+  // 海の中は水の抵抗で遅くなる
+  G.waterMul += ((G.inWater ? settings.seaSpeed : 1) - G.waterMul) * Math.min(1, dt * 3);
+  const flow = G.boost * G.slowMul * G.waterMul;
   const dx = G.speed * flow * dt;
   G.dist += dx;
   G.scroll += dx;
@@ -954,13 +1439,33 @@ function step(dt) {
       o.lastA = a;
     } else if (o.kind === 'tramp' && o.squash > 0) {
       o.squash = Math.max(0, o.squash - dt * 4);
+    } else if (o.kind === 'shark') {
+      // サメも自分で泳いでくる。画面に入る前に「❗」と音
+      o.x -= o.roll * G.slowMul * dt;
+      if (!o.warned && o.x < W + 420) { o.warned = true; sfx.shark(); }
+    } else if (o.kind === 'puffer') {
+      // 近づくと「プクーッ」
+      if (!o.puffed && o.x - PX < 230) { o.puffed = true; sfx.puffUp(); }
+      o.r += ((o.puffed ? 19 : 10) - o.r) * Math.min(1, dt * 6);
     }
   }
   for (const s of G.stars) { s.x -= dx; if (s.taken) s.t += dt; }
   G.spawnX -= dx;
   G.obs = G.obs.filter((o) => o.x + o.w > -60 && !o.broken);
   G.stars = G.stars.filter((s) => s.x > -30 && !(s.taken && s.t > 0.35));
+  stepSea(dt);
+  if (G.state !== 'run') return;
+  // 予告や切りかわりの間は、新しい障害物を出さない
+  if (G.sea !== 'land' && G.sea !== 'sea') G.spawnX = Math.max(G.spawnX, W + 80);
   while (G.spawnX < W + 80) {
+    if (G.inWater) {
+      const o = makeSeaObstacle(G.spawnX, G.speed, G.score);
+      G.obs.push(o);
+      const gap = nextSeaGap(G.speed, o);
+      if (o.kind !== 'shark' && Math.random() < settings.starChance + 0.2) placeSeaStars(G.spawnX + o.w, gap);
+      G.spawnX += o.w + gap;
+      continue;
+    }
     const o = makeObstacle(G.spawnX, G.speed, G.score);
     G.obs.push(o);
     const gap = nextGap(G.speed, o);
@@ -973,7 +1478,7 @@ function step(dt) {
   if (p.slideT > 0) p.slideT -= dt;
   p.phase += dt * (8 + (G.speed * G.slowMul) / 45);
   skinTrail(wardrobe.wear, runnerState(G.time), dt, G.speed * flow, emit);
-  const body = () => ({ x: PX + 13, y: p.y - (p.slideT > 0 ? 13 : 28) });
+  const body = () => (G.inWater && !p.onGround ? { x: PX + 16, y: p.y - 11 } : { x: PX + 13, y: p.y - (p.slideT > 0 ? 13 : 28) });
 
   // 星を取る（磁石が効いていたら吸い寄せる）
   {
@@ -1003,6 +1508,7 @@ function step(dt) {
     if (G.rocketT <= 0) { endRocket(); updateHud(); }
     return;
   }
+  if (G.inWater) { stepSwimHits(dt); return; }
   const prevY = p.y;
   let g = settings.gravity;
   if (p.holding && p.vy < 0 && p.holdT < 0.25) { g *= 0.4; p.holdT += dt; } // 長押しで高く
@@ -1082,9 +1588,14 @@ function draw() {
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, dpr * scale * offsetY);
   if (G.shake > 0) ctx.translate((Math.random() - 0.5) * 14 * G.shake, (Math.random() - 0.5) * 14 * G.shake);
 
-  drawBackground(G.scroll, night, G.time);
-  drawGround(G.scroll, night, G.obs.filter((o) => o.kind === 'pit'));
-  for (const o of G.obs) if (o.kind !== 'pit' && o.x < W + 40) drawObstacle(o, night);
+  if (G.inWater) {
+    drawSea(G.scroll, night, G.time);
+    for (const o of G.obs) if (o.x < W + 40) drawSeaObstacle(o, night);
+  } else {
+    drawBackground(G.scroll, night, G.time);
+    drawGround(G.scroll, night, G.obs.filter((o) => o.kind === 'pit'));
+    for (const o of G.obs) if (o.kind !== 'pit' && o.x < W + 40) drawObstacle(o, night);
+  }
   drawStars(G.time);
   if (G.state !== 'title') {
     if (G.rocketT > 0) drawRocketPack(G.time);
@@ -1104,6 +1615,21 @@ function draw() {
     ctx.beginPath(); ctx.arc(d.x, d.y, d.r * (1 + d.t * (d.grow ?? 2)), 0, Math.PI * 2); ctx.fill();
   }
 
+  // サメが来る前の「❗」
+  if (G.inWater && G.state === 'run') {
+    for (const o of G.obs) {
+      if (o.kind !== 'shark' || o.x < W - 30 || o.x > W + 420) continue;
+      const blink = Math.sin(G.time * 16) > 0 ? 1 : 0.4;
+      ctx.fillStyle = `rgba(255,60,60,${0.85 * blink})`;
+      ctx.beginPath(); ctx.arc(W - 26, o.y, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '900 20px "Hiragino Sans", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff'; ctx.fillText('!', W - 26, o.y + 1);
+      ctx.textAlign = 'left';
+    }
+  }
+  drawWipe();
+
   // スロー時計の間は、画面が少し青くなる
   if (G.slowMul < 0.98) {
     const k = (1 - G.slowMul) * 2; // 0〜1
@@ -1116,7 +1642,7 @@ function draw() {
 
   // スピード線（速くなると出る）
   const lines = Math.max(night - 0.25, (G.boost - 1) * 0.6);
-  if (G.state === 'run' && lines > 0) {
+  if (G.state === 'run' && lines > 0 && !G.inWater) {
     ctx.strokeStyle = `rgba(255,255,255,${Math.min(0.6, lines * 0.35)})`;
     ctx.lineWidth = 1.5;
     for (let i = 0; i < 8; i++) {
@@ -1540,6 +2066,7 @@ function updateHud(got = false) {
     btn.classList.toggle('active', active);
   };
   set(btnRocket, bag.rocket, G.rocketT > 0);
+  if (G.state === 'run' && G.sea !== 'land') btnRocket.classList.add('off');
   set(btnMagnet, bag.magnet, G.magnetT > 0);
   set(btnSlow, bag.slow, G.slowT > 0);
 }
@@ -1568,7 +2095,7 @@ requestAnimationFrame(loop);
 window.run = {
   G, p, step, draw, jump, release, slide, startRun, nextGap, makeObstacle, obstacleRects,
   bag, useRocket, useMagnet, buy, ITEMS, openShop, closeShop, ranking, registerRank, openRanking, closeRanking, rankPlace, die,
-  useSlow, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
+  useSlow, forceSea: () => { G.nextSea = G.score; }, makeSeaObstacle, nextSeaGap, seaHitShapes, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
 };

@@ -50,6 +50,14 @@ export const settings = {
   sentinelPrice: 500,  // センチネル
   goldPrice: 1000,     // 伝説のランナー
 
+  // --- 海 ---
+  seaFirst: 800,       // 最初に海が来る点数
+  seaEvery: 2500,      // その後に海が来るおおよその間かく（点）
+  seaTime: 15,         // 海の中にいる秒数
+  seaSpeed: 0.75,      // 海の中の流れる速さ（陸の何倍か）
+  swimPower: 300,      // ひとかきの強さ
+  waterGravity: 700,   // 海の中で沈む強さ
+
   // --- メダル ---
   fullMarathon: 42195, // フルマラソンのメダルの点数（本物は 42.195 キロ）。ハーフはこの半分
 };
