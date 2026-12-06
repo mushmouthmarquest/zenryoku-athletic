@@ -75,6 +75,10 @@ if (!wardrobe.owned.includes('normal')) wardrobe.owned.unshift('normal');
 if (!wardrobe.owned.includes(wardrobe.wear)) wardrobe.wear = 'normal';
 const saveWardrobe = () => saveJSON('run.skins', wardrobe);
 
+// 合計の回数（メダル用）：ジャンプした回数・遊んだ回数
+const counts = loadJSON('run.counts', { jumps: 0, plays: 0 });
+const saveCounts = () => saveJSON('run.counts', counts);
+
 // アイテムを使った回数（合計）。settings.heroUses 回でひみつのスキンが現れる
 let itemUses = 0;
 try { itemUses = Math.max(0, parseInt(localStorage.getItem('run.itemUses') || '0', 10) || 0); } catch { /* 読めなくても遊べる */ }
@@ -84,6 +88,7 @@ function countItemUse(n = 1) {
   if (n <= 0) return;
   itemUses += n;
   try { localStorage.setItem('run.itemUses', String(itemUses)); } catch { /* 保存できなくても遊べる */ }
+  if (itemUses >= 10) award('items10');
   if (heroLocked() && itemUses >= settings.heroUses) {
     wardrobe.owned.push('hero');
     saveWardrobe();
@@ -174,6 +179,8 @@ const sfx = {
   chest: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.14, 0.13), i * 70)); },
   shark: () => { tone('sawtooth', 110, 104, 0.35, 0.07); setTimeout(() => tone('sawtooth', 117, 110, 0.35, 0.07), 380); },
   hero: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('square', f, f, i === 6 ? 0.5 : 0.13, 0.07), i * 110)); },
+  roar: () => { tone('sawtooth', 160, 70, 0.7, 0.12); tone('square', 110, 55, 0.6, 0.05); noise(0.7, 0.2, 500); },
+  leaves: () => { noise(1.0, 0.12, 2500, 'highpass'); setTimeout(() => noise(0.8, 0.08, 3500, 'highpass'), 250); },
   wear: () => { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.01, 0.1, 0.12), i * 50)); },
 };
 // スキンごとのジャンプの音
@@ -362,6 +369,11 @@ function obstacleRects(o) {
     case 'wall': return { x: o.x + 3, y: GROUND - o.h + 3, w: o.w - 6, h: o.h - 3, top: GROUND - o.h };
     case 'board': return { x: o.x + 4, y: -400, w: o.w - 8, h: BOARD_BOTTOM + 400 - 2, top: null };
     case 'log': return { x: o.x + 5, y: GROUND - 28, w: 24, h: 28, top: null };
+    // 森
+    case 'lion': return { x: o.x + 6, y: GROUND - 32, w: o.w - 14, h: 32, top: null };
+    case 'root': return { x: o.x + 8, y: GROUND - 20, w: o.w - 16, h: 20, top: GROUND - 22 };
+    case 'arch': return { x: o.x + 4, y: -400, w: o.w - 8, h: BOARD_BOTTOM + 400 - 2, top: null };
+    case 'boulder': return { x: o.x + 4, y: GROUND - o.h + 4, w: o.w - 8, h: o.h - 4, top: GROUND - o.h };
     case 'drone': {
       // 高いドローン：スライディングでくぐる／低いドローン：ジャンプで越える
       const by = droneY(o);
@@ -417,6 +429,7 @@ function makeObstacle(x, speed, score) {
 }
 
 function drawObstacle(o, night) {
+  if (FOREST_KINDS.has(o.kind)) { drawForestObstacle(o, night); return; }
   const wood = mix('#b07a45', '#4a3a35', night), woodDark = mix('#7a4e2a', '#2e2428', night);
   switch (o.kind) {
     case 'hurdle': {
@@ -579,6 +592,236 @@ function hitHammer(o, b) {
     if ((cx - nx) ** 2 + (cy - ny) ** 2 < r * r) return true;
   }
   return false;
+}
+
+// ================= 森の区間 =================
+// 背景の木や葉っぱ（森の中で流れる）
+const FOREST_SPAN = 2600;
+const forestFar = Array.from({ length: 26 }, (_, i) => ({ x: i * 100 + srand() * 60, w: 10 + srand() * 14 }));
+const forestNear = Array.from({ length: 13 }, (_, i) => ({ x: i * 200 + srand() * 120, w: 24 + srand() * 22 }));
+const forestCanopy = Array.from({ length: 22 }, (_, i) => ({ x: i * 120 + srand() * 60, y: srand() * 40, rx: 60 + srand() * 40, ry: 34 + srand() * 22 }));
+const forestLeaves = Array.from({ length: 16 }, () => ({ x: srand(), y: srand(), v: 0.08 + srand() * 0.1, ph: srand() * 6 }));
+const fireflies = Array.from({ length: 22 }, () => ({ x: srand(), y: srand(), ph: srand() * 6 }));
+const wrapX = (x, span, pad) => ((x % span) + span) % span - pad;
+
+// 森の背景（陸の背景の上に、a の濃さで重ねる）
+function drawForest(scroll, night, time, a) {
+  const top = -offsetY;
+  ctx.save();
+  ctx.globalAlpha = a;
+  const g = ctx.createLinearGradient(0, top, 0, GROUND);
+  g.addColorStop(0, mix('#2f6b3a', '#06140f', night));
+  g.addColorStop(1, mix('#a8cf74', '#183020', night));
+  ctx.fillStyle = g; ctx.fillRect(0, top, W, GROUND - top);
+  // 遠くの木の幹
+  ctx.fillStyle = mix('#5d8a4e', '#112218', night);
+  for (const t of forestFar) {
+    const x = wrapX(t.x - scroll * 0.2, FOREST_SPAN, 40);
+    if (x < W + 40) ctx.fillRect(x, top, t.w, GROUND - top);
+  }
+  // 木もれ日
+  if (night < 0.85) {
+    ctx.fillStyle = `rgba(255,248,200,${0.13 * (1 - night)})`;
+    for (let i = 0; i < 5; i++) {
+      const x = wrapX(i * 260 + 80 - scroll * 0.1, 1300, 100);
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + 50, top); ctx.lineTo(x - 40, GROUND); ctx.lineTo(x - 120, GROUND); ctx.fill();
+    }
+  }
+  // 近くの木の幹（根元が広がる）
+  for (const t of forestNear) {
+    const x = wrapX(t.x - scroll * 0.45, FOREST_SPAN, 80);
+    if (x > W + 80) continue;
+    ctx.fillStyle = mix('#6b4a2e', '#1b130d', night);
+    ctx.fillRect(x, top, t.w, GROUND - top);
+    ctx.beginPath(); ctx.moveTo(x - 14, GROUND); ctx.quadraticCurveTo(x, GROUND - 10, x, GROUND - 40);
+    ctx.lineTo(x + t.w, GROUND - 40); ctx.quadraticCurveTo(x + t.w, GROUND - 10, x + t.w + 14, GROUND); ctx.fill();
+    ctx.strokeStyle = mix('#553a22', '#140e09', night); ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) { const bx = x + 5 + k * (t.w - 10) / 2; ctx.beginPath(); ctx.moveTo(bx, top + 40 + k * 30); ctx.lineTo(bx + 2, GROUND - 50 - k * 20); ctx.stroke(); }
+  }
+  // 上の葉っぱ
+  ctx.fillStyle = mix('#2f8a3a', '#0b2414', night);
+  for (const c of forestCanopy) {
+    const x = wrapX(c.x - scroll * 0.45, FOREST_SPAN, 120);
+    if (x > W + 120) continue;
+    ctx.beginPath(); ctx.ellipse(x, top + 10 + c.y, c.rx, c.ry, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = mix('#3fa24a', '#0f2e1a', night);
+  for (const c of forestCanopy) {
+    const x = wrapX(c.x + 50 - scroll * 0.45, FOREST_SPAN, 120);
+    if (x > W + 120) continue;
+    ctx.beginPath(); ctx.ellipse(x, top + c.y - 4, c.rx * 0.6, c.ry * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // 舞う葉っぱ
+  ctx.fillStyle = mix('#7cc05a', '#2a4a2a', night);
+  for (const l of forestLeaves) {
+    const x = wrapX(l.x * (W + 100) - scroll * 0.6 + Math.sin(time * 2 + l.ph) * 20, W + 100, 50);
+    const y = top + (((l.y + time * l.v) % 1) * (GROUND - top));
+    ctx.beginPath(); ctx.ellipse(x, y, 4, 2, time * 2 + l.ph, 0, Math.PI * 2); ctx.fill();
+  }
+  // 夜はホタル
+  if (night > 0.3) {
+    for (const f of fireflies) {
+      const k = clamp((night - 0.3) * 2, 0, 1) * (0.5 + 0.5 * Math.sin(time * 3 + f.ph));
+      const x = wrapX(f.x * (W + 60) - scroll * 0.3 + Math.sin(time + f.ph) * 15, W + 60, 30);
+      const y = 120 + f.y * (GROUND - 140) + Math.sin(time * 1.3 + f.ph) * 10;
+      ctx.fillStyle = `rgba(230,255,120,${k})`;
+      ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+// 森の地面（苔と落ち葉）。drawGround のあとに重ねる
+function drawForestFloor(scroll, night, a, pits) {
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = mix('#4a8a34', '#16301a', night);
+  ctx.fillRect(0, GROUND, W, 7);
+  ctx.fillStyle = mix('#c07a30', '#3a2a18', night);
+  for (let i = 0; i < 30; i++) {
+    const x = wrapX(i * 53 - scroll, 1590, 10);
+    if (x > W) continue;
+    ctx.beginPath(); ctx.ellipse(x, GROUND + 3 + (i % 3), 3, 1.5, i, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+  // 穴は上から消さない
+  for (const p of pits) { ctx.fillStyle = '#1a0f16'; ctx.fillRect(p.x, GROUND, p.w, 7); }
+}
+
+// 森の障害物
+// lion：走ってくるライオン / root：低い木の根っこ / arch：アーチになった根っこ（くぐる）/ boulder：岩（h で高さ）
+const FOREST_KINDS = new Set(['lion', 'root', 'arch', 'boulder']);
+function makeForestObstacle(x, speed) {
+  const pool = ['root', 'root', 'arch', 'arch', 'boulder', 'boulder', 'bigboulder', 'lion', 'lion'];
+  const kind = pool[Math.floor(Math.random() * pool.length)];
+  switch (kind) {
+    case 'root': return { kind, x, w: 70 };
+    case 'arch': return { kind, x, w: 44 };
+    case 'boulder': return { kind, x, w: 40, h: 26 + Math.random() * 8 };
+    case 'bigboulder': return { kind: 'boulder', x, w: 52, h: 92 + Math.random() * 12 }; // 壁と同じ：二段ジャンプか、上に乗る
+    case 'lion': {
+      // 丸太と同じように、来るのが早いぶん奥に置く
+      const roll = 160;
+      return { kind, x: x + roll * Math.max(0, x - PX) / speed, w: 56, roll, heard: false, passed: false };
+    }
+  }
+}
+function drawForestObstacle(o, night) {
+  const wood = mix('#7a5232', '#2a1d14', night), woodDark = mix('#5a3a20', '#1a120c', night);
+  switch (o.kind) {
+    case 'root': {
+      ctx.fillStyle = wood;
+      ctx.beginPath(); ctx.moveTo(o.x - 4, GROUND + 2);
+      ctx.quadraticCurveTo(o.x + 8, GROUND - 28, o.x + 30, GROUND - 22);
+      ctx.quadraticCurveTo(o.x + 52, GROUND - 30, o.x + o.w + 4, GROUND + 2); ctx.fill();
+      ctx.strokeStyle = woodDark; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(o.x + 10, GROUND - 8); ctx.quadraticCurveTo(o.x + 30, GROUND - 20, o.x + 58, GROUND - 6); ctx.stroke();
+      ctx.fillStyle = mix('#6cc04a', '#1e3a1e', night);
+      ctx.beginPath(); ctx.ellipse(o.x + 40, GROUND - 25, 5, 2.5, -0.5, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case 'arch': {
+      // 後ろで地面に下りる根（当たらない・飾り）
+      ctx.strokeStyle = woodDark; ctx.lineWidth = 7; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(o.x + 4, BOARD_BOTTOM - 6); ctx.quadraticCurveTo(o.x - 18, BOARD_BOTTOM, o.x - 26, GROUND);
+      ctx.moveTo(o.x + o.w - 4, BOARD_BOTTOM - 6); ctx.quadraticCurveTo(o.x + o.w + 18, BOARD_BOTTOM, o.x + o.w + 26, GROUND); ctx.stroke();
+      // 上から下りてくる太い幹と、からまった根（背景の木とまぎれないように、赤っぽい色とふち取り）
+      ctx.fillStyle = mix('#9a5a2e', '#3a2014', night);
+      ctx.strokeStyle = mix('#3a2010', '#120a06', night); ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.rect(o.x + 6, -offsetY - 4, o.w - 12, BOARD_BOTTOM + offsetY - 6); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(o.x - 4, BOARD_BOTTOM - 18, o.w + 8, 18, 8); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = woodDark; ctx.lineWidth = 2;
+      for (let y = BOARD_BOTTOM - 40; y > -offsetY; y -= 34) { ctx.beginPath(); ctx.moveTo(o.x + 10, y); ctx.lineTo(o.x + o.w - 12, y - 6); ctx.stroke(); }
+      // つたの葉（くぐる目じるし）
+      ctx.fillStyle = mix('#6cc04a', '#1e3a1e', night);
+      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.ellipse(o.x + 2 + i * 10, BOARD_BOTTOM - 2 + (i % 2) * 3, 4, 2.4, i, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    }
+    case 'boulder': {
+      const top = GROUND - o.h;
+      ctx.fillStyle = mix('#8a8a90', '#2c2c38', night);
+      ctx.beginPath(); ctx.moveTo(o.x - 2, GROUND + 2);
+      ctx.quadraticCurveTo(o.x - 4, top + 6, o.x + o.w * 0.35, top);
+      ctx.quadraticCurveTo(o.x + o.w * 0.8, top - 2, o.x + o.w + 2, top + 10);
+      ctx.lineTo(o.x + o.w + 3, GROUND + 2); ctx.fill();
+      ctx.fillStyle = mix('#6e6e78', '#22222c', night);
+      ctx.beginPath(); ctx.ellipse(o.x + o.w * 0.65, top + o.h * 0.55, o.w * 0.2, o.h * 0.18, 0.3, 0, Math.PI * 2); ctx.fill();
+      // 上の苔
+      ctx.fillStyle = mix('#5aa83a', '#1a3a1a', night);
+      ctx.beginPath(); ctx.ellipse(o.x + o.w * 0.45, top + 2, o.w * 0.35, 4, 0, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case 'lion': {
+      const t = G.time * 16, bx = o.x + 30, by = GROUND - 20;
+      const fur = mix('#e3a64a', '#5a4630', night), mane = mix('#a8582a', '#3a2418', night);
+      // しっぽ
+      ctx.strokeStyle = fur; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(bx + 20, by - 4); ctx.quadraticCurveTo(bx + 32, by - 14 + Math.sin(t) * 4, bx + 36, by - 20); ctx.stroke();
+      ctx.fillStyle = mane; ctx.beginPath(); ctx.arc(bx + 36, by - 21, 3.5, 0, Math.PI * 2); ctx.fill();
+      // 足（ギャロップ）
+      ctx.strokeStyle = mix('#cf9038', '#4a3a28', night); ctx.lineWidth = 5;
+      const legs = [[-14, 0], [-8, 1.6], [12, 3.1], [18, 4.7]];
+      for (const [lx, ph] of legs) {
+        const s = Math.sin(t + ph);
+        ctx.beginPath(); ctx.moveTo(bx + lx, by + 4); ctx.lineTo(bx + lx + s * 7, GROUND - 1); ctx.stroke();
+      }
+      // 体
+      ctx.fillStyle = fur;
+      ctx.beginPath(); ctx.ellipse(bx + 2, by - 2 + Math.sin(t * 2) * 1, 22, 10, 0, 0, Math.PI * 2); ctx.fill();
+      // たてがみと顔（左向き）
+      const hx = o.x + 8, hy = GROUND - 30 + Math.sin(t * 2) * 1;
+      ctx.fillStyle = mane;
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; ctx.beginPath(); ctx.arc(hx + Math.cos(a) * 9, hy + Math.sin(a) * 9, 6, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = fur; ctx.beginPath(); ctx.arc(hx, hy, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#2a1a10';
+      ctx.beginPath(); ctx.arc(hx - 4, hy - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(hx + 2, hy - 2, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(hx - 6, hy + 2); ctx.lineTo(hx - 2, hy + 2); ctx.lineTo(hx - 4, hy + 4); ctx.fill();
+      // ガオーの口
+      ctx.fillStyle = '#7a1a1a'; ctx.beginPath(); ctx.ellipse(hx - 4, hy + 6, 3, 2 + Math.abs(Math.sin(t * 0.5)) * 1.5, 0, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+  }
+}
+
+// 森の区間の進み方（step の中から呼ぶ）
+function stepForest(dt) {
+  const ahead = (m) => G.obs.some((o) => o.x + o.w > PX - m);
+  const showing = G.forest === 'entering' || G.forest === 'forest' || G.forest === 'out';
+  G.forestMix = clamp(G.forestMix + (showing ? dt : -dt), 0, 1); // 1 秒かけて切りかわる
+  switch (G.forest) {
+    case 'land':
+      if (G.score >= G.nextForest && G.rocketT <= 0 && G.sea === 'land') {
+        G.forest = 'warn';
+        G.kmText = '🌲 森に入るぞ！'; G.kmT = 1.4;
+        sfx.leaves();
+      }
+      break;
+    case 'warn':
+      if (!ahead(20)) { G.forest = 'entering'; award('forest'); }
+      break;
+    case 'entering':
+      if (G.forestMix >= 1) { G.forest = 'forest'; G.forestT = settings.forestTime; }
+      break;
+    case 'forest':
+      G.forestT -= dt;
+      if (G.forestT <= 0) G.forest = 'out';
+      break;
+    case 'out':
+      if (!ahead(20)) {
+        G.forest = 'leaving';
+        G.bonus += 200; G.flash = 0.6;
+        G.kmText = '🌲 森を抜けた！ +200'; G.kmT = 1.4;
+        sfx.bonus();
+      }
+      break;
+    case 'leaving':
+      if (G.forestMix <= 0) {
+        G.forest = 'land';
+        G.nextForest = G.score + settings.forestEvery * (0.8 + Math.random() * 0.4);
+        G.nextSea = Math.max(G.nextSea, G.score + 400); // 続けて海にならないように
+      }
+      break;
+  }
 }
 
 // ================= 海 =================
@@ -941,7 +1184,7 @@ function stepSea(dt) {
   const ahead = (m) => G.obs.some((o) => o.x + o.w > PX - m);
   switch (G.sea) {
     case 'land':
-      if (G.score >= G.nextSea && G.rocketT <= 0) {
+      if (G.score >= G.nextSea && G.rocketT <= 0 && G.forest === 'land') {
         G.sea = 'warn';
         G.kmText = '🌊 海だ！もぐるぞ！'; G.kmT = 1.4;
         sfx.waveWarn();
@@ -980,10 +1223,12 @@ function stepSea(dt) {
         G.bonus += 200; G.flash = 0.6;
         G.kmText = '🐟 海を泳ぎきった！ +200'; G.kmT = 1.4;
         sfx.bonus();
+        G.seaDone++; if (G.seaDone >= 3) award('sea3');
       }
       if (G.wipe >= 1) {
         G.sea = 'land';
         G.nextSea = G.score + settings.seaEvery * (0.8 + Math.random() * 0.4);
+        G.nextForest = Math.max(G.nextForest, G.score + 400); // 続けて森にならないように
         updateHud();
       }
       break;
@@ -1097,6 +1342,7 @@ function addStars(n) {
   saveShop(); saveTotalStars();
   updateHud(true);
   if (totalStars >= 100) award('stars100');
+  if (totalStars >= 1000) award('stars1000');
   if (G.runStars >= 30) award('run30');
 }
 
@@ -1217,6 +1463,12 @@ const G = {
   seaChests: 0, seaSpawned: 0,
   wipe: 0,         // 大波・泡の演出の進み（0 → 1）
   waterMul: 1,     // 海の中で流れる速さの倍率
+  forest: 'land',  // 森の区間の段階：land / warn（予告）/ entering（入る途中）/ forest（森の中）/ out（出る前）/ leaving（出る途中）
+  forestT: 0,      // 森の中の残り時間
+  forestMix: 0,    // 森の背景の濃さ（0 → 1）
+  nextForest: settings.forestFirst, // 次に森が来る点数
+  // メダル用に、この回で数えるもの
+  lions: 0, slides: 0, planks: 0, seaDone: 0,
 };
 
 function resetRun() {
@@ -1226,6 +1478,8 @@ function resetRun() {
   G.rocketT = 0; G.boost = 1; G.magnetT = 0; G.shield = false; G.safeT = 0;
   G.slowT = 0; G.slowMul = 1; G.maxJumps = 2; G.starMul = 1; G.nextKm = 1000; G.kmT = 0;
   G.sea = 'land'; G.inWater = false; G.seaT = 0; G.nextSea = settings.seaFirst; G.seaCount = 0; G.wipe = 0; G.waterMul = 1;
+  G.forest = 'land'; G.forestT = 0; G.forestMix = 0; G.nextForest = settings.forestFirst;
+  G.lions = 0; G.slides = 0; G.planks = 0; G.seaDone = 0;
   G.spawnX = W + 300; // 最初の障害物まで少し余裕を持たせる
   G.nextPing = 100;
   Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, holdT: 0, slideT: 0, jumpedAt: -1 });
@@ -1237,6 +1491,8 @@ function startRun() {
   resetRun();
   G.state = 'run';
   titleEl.classList.add('hidden');
+  counts.plays++; saveCounts();
+  if (counts.plays >= 50) award('play50');
   // バリアを持っていたら、自動で着ける
   let used = 0;
   if (bag.shield > 0) { bag.shield--; G.shield = true; used++; }
@@ -1300,6 +1556,7 @@ function die() {
   if (G.state !== 'run') return;
   G.state = 'dead';
   G.deadT = 0;
+  if (G.score < 100) award('oops');
   G.shake = 0.45;
   sfx.crash();
   puff(PX + 13, p.y - 20, 18, 2);
@@ -1325,14 +1582,20 @@ function jump() {
     p.vy = -settings.jumpPower;
     p.onGround = false; p.jumps = 1; p.holding = true; p.holdT = 0;
     p.slideT = 0; p.jumpedAt = G.time;
+    countJump();
     jumpSound(false);
     puff(PX + 13, GROUND, 5);
   } else if (p.jumps < G.maxJumps) {
     p.vy = -settings.doubleJumpPower;
     p.jumps++; p.holding = true; p.holdT = 0;
+    countJump();
     jumpSound(true);
     puff(PX + 13, p.y, 6);
   }
+}
+function countJump() {
+  counts.jumps++; saveCounts();
+  if (counts.jumps >= 1000) award('jump1000');
 }
 function release() { p.holding = false; }
 function slide() {
@@ -1343,7 +1606,7 @@ function slide() {
     p.y = GROUND; p.vy = 0; p.onGround = true; p.jumps = 0;
   }
   if (p.onGround) {
-    if (p.slideT <= 0) sfx.slide();
+    if (p.slideT <= 0) { sfx.slide(); G.slides++; if (G.slides >= 30) award('slide30'); }
     p.slideT = 0.6;
     puff(PX + 20, GROUND, 6);
   } else {
@@ -1454,6 +1717,11 @@ function step(dt) {
       o.x -= o.roll * G.slowMul * dt;
       o.ang -= ((G.speed * flow + o.roll * G.slowMul) / 16) * dt;
       if (!o.heard && o.x < W) { o.heard = true; sfx.roll(); }
+    } else if (o.kind === 'lion') {
+      // ライオンも自分で走ってくる。来る前に「ガオー！」
+      o.x -= o.roll * G.slowMul * dt;
+      if (!o.heard && o.x < W + 250) { o.heard = true; sfx.roar(); }
+      if (!o.passed && o.x + o.w < PX - 10 && G.state === 'run') { o.passed = true; G.lions++; if (G.lions >= 10) award('lion10'); }
     } else if (o.kind === 'drone') {
       if (!o.heard && o.x < W) { o.heard = true; sfx.buzz(); }
     } else if (o.kind === 'hammer') {
@@ -1478,15 +1746,24 @@ function step(dt) {
   G.obs = G.obs.filter((o) => o.x + o.w > -60 && !o.broken);
   G.stars = G.stars.filter((s) => s.x > -30 && !(s.taken && s.t > 0.35));
   stepSea(dt);
+  stepForest(dt);
   if (G.state !== 'run') return;
   // 予告や切りかわりの間は、新しい障害物を出さない
-  if (G.sea !== 'land' && G.sea !== 'sea') G.spawnX = Math.max(G.spawnX, W + 80);
+  if ((G.sea !== 'land' && G.sea !== 'sea') || (G.forest !== 'land' && G.forest !== 'forest')) G.spawnX = Math.max(G.spawnX, W + 80);
   while (G.spawnX < W + 80) {
     if (G.inWater) {
       const o = makeSeaObstacle(G.spawnX, G.speed, G.score);
       G.obs.push(o);
       const gap = nextSeaGap(G.speed, o);
       if (o.kind !== 'shark' && Math.random() < settings.starChance + 0.2) placeSeaStars(G.spawnX + o.w, gap);
+      G.spawnX += o.w + gap;
+      continue;
+    }
+    if (G.forest === 'forest') {
+      const o = makeForestObstacle(G.spawnX, G.speed);
+      G.obs.push(o);
+      const gap = nextGap(G.speed, o);
+      if (o.kind !== 'lion' && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
       G.spawnX += o.w + gap;
       continue;
     }
@@ -1547,7 +1824,7 @@ function step(dt) {
   for (const o of G.obs) {
     let top = null;
     if (o.kind === 'plank') top = o.y;
-    else if (o.kind === 'hurdle' || o.kind === 'wall') top = obstacleRects(o).top;
+    else if (o.kind === 'hurdle' || o.kind === 'wall' || o.kind === 'root' || o.kind === 'boulder') top = obstacleRects(o).top;
     if (top === null) continue;
     if (o.x <= fx2 && o.x + o.w >= fx1 && prevY <= top + 2 && (support === null || top < support)) support = top;
   }
@@ -1558,6 +1835,7 @@ function step(dt) {
     // ボーナスの足場
     for (const o of G.obs) if (o.kind === 'plank' && o.bonus && support === o.y && o.x <= fx2 && o.x + o.w >= fx1) {
       o.bonus = false; G.bonus += settings.platformBonus; sfx.bonus(); G.flash = 0.4;
+      G.planks++; if (G.planks >= 10) award('plank10');
       addStars(settings.platformStars);
     }
   } else if (support === null || p.y < support - 1) {
@@ -1617,7 +1895,10 @@ function draw() {
     for (const o of G.obs) if (o.x < W + 40) drawSeaObstacle(o, night);
   } else {
     drawBackground(G.scroll, night, G.time);
-    drawGround(G.scroll, night, G.obs.filter((o) => o.kind === 'pit'));
+    if (G.forestMix > 0) drawForest(G.scroll, night, G.time, G.forestMix);
+    const pits = G.obs.filter((o) => o.kind === 'pit');
+    drawGround(G.scroll, night, pits);
+    if (G.forestMix > 0) drawForestFloor(G.scroll, night, G.forestMix, pits);
     for (const o of G.obs) if (o.kind !== 'pit' && o.x < W + 40) drawObstacle(o, night);
   }
   drawStars(G.time);
@@ -1649,6 +1930,19 @@ function draw() {
       ctx.font = '900 20px "Hiragino Sans", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fff'; ctx.fillText('!', W - 26, o.y + 1);
+      ctx.textAlign = 'left';
+    }
+  }
+  // ライオンが来る前の「❗」
+  if (!G.inWater && G.state === 'run') {
+    for (const o of G.obs) {
+      if (o.kind !== 'lion' || o.x < W - 30 || o.x > W + 250) continue;
+      const blink = Math.sin(G.time * 16) > 0 ? 1 : 0.4;
+      ctx.fillStyle = `rgba(255,60,60,${0.85 * blink})`;
+      ctx.beginPath(); ctx.arc(W - 26, GROUND - 40, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '900 20px "Hiragino Sans", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff'; ctx.fillText('!', W - 26, GROUND - 39);
       ctx.textAlign = 'left';
     }
   }
@@ -2143,7 +2437,7 @@ window.run = {
   G, p, step, draw, jump, release, slide, startRun, nextGap, makeObstacle, obstacleRects,
   bag, useRocket, useMagnet, buy, ITEMS, openShop, closeShop, ranking, registerRank, openRanking, closeRanking, rankPlace, die,
   get itemUses() { return itemUses; }, set itemUses(v) { itemUses = v; try { localStorage.setItem('run.itemUses', String(v)); } catch { /* */ } updateShopTexts(); }, countItemUse,
-  useSlow, forceSea: () => { G.nextSea = G.score; }, makeSeaObstacle, nextSeaGap, seaHitShapes, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
+  useSlow, forceSea: () => { G.nextSea = G.score; }, forceForest: () => { G.nextForest = G.score; }, makeForestObstacle, counts, makeSeaObstacle, nextSeaGap, seaHitShapes, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
 };

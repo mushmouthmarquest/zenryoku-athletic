@@ -59,6 +59,11 @@ export const settings = {
   swimPower: 300,      // ひとかきの強さ
   waterGravity: 700,   // 海の中で沈む強さ
 
+  // --- 森 ---
+  forestFirst: 1800,   // 最初に森が来る点数
+  forestEvery: 2500,   // その後に森が来るおおよその間かく（点）
+  forestTime: 20,      // 森の中にいる秒数
+
   // --- メダル ---
   fullMarathon: 42195, // フルマラソンのメダルの点数（本物は 42.195 キロ）。ハーフはこの半分
 };
