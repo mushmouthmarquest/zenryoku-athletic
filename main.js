@@ -70,6 +70,13 @@ function loadJSON(key, fallback) {
 }
 function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても遊べる */ } }
 const wardrobe = loadJSON('run.skins', { owned: ['normal'], wear: 'normal' });
+// 集めた電子機器の数（それぞれ settings.gadgetGoal 個で、そのスキンが現れる）
+const gadgets = { pc: 0, tv: 0, oven: 0, ...loadJSON('run.gadgets', {}) };
+const GADGETS = {
+  pc: { icon: '💻', name: 'パソコン', skin: 'パソコンマン' },
+  tv: { icon: '📺', name: 'テレビ', skin: 'テレビマン' },
+  oven: { icon: '♨️', name: 'レンジ', skin: 'レンジマン' },
+};
 if (!Array.isArray(wardrobe.owned)) wardrobe.owned = ['normal'];
 if (!wardrobe.owned.includes('normal')) wardrobe.owned.unshift('normal');
 if (!wardrobe.owned.includes(wardrobe.wear)) wardrobe.wear = 'normal';
@@ -179,6 +186,7 @@ const sfx = {
   surface: () => { for (let i = 0; i < 8; i++) setTimeout(() => tone('sine', 400 + Math.random() * 600, 1200 + Math.random() * 800, 0.07, 0.07), i * 60); setTimeout(() => { noise(0.2, 0.35, 1500); tone('triangle', 700, 350, 0.2, 0.12); }, 500); },
   bubble: () => { tone('sine', 320, 1000, 0.08, 0.13); },
   puffUp: () => { tone('triangle', 180, 620, 0.35, 0.12); },
+  gadget: () => { [880, 1320, 1760].forEach((f, i) => setTimeout(() => tone('square', f, f, 0.06, 0.06), i * 60)); setTimeout(() => tone('sine', 2200, 2200, 0.15, 0.08), 200); },
   chest: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.14, 0.13), i * 70)); },
   shark: () => { tone('sawtooth', 110, 104, 0.35, 0.07); setTimeout(() => tone('sawtooth', 117, 110, 0.35, 0.07), 380); },
   hero: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('square', f, f, i === 6 ? 0.5 : 0.13, 0.07), i * 110)); },
@@ -195,6 +203,10 @@ const jumpSounds = {
   synth: (second) => { tone('sawtooth', second ? 300 : 200, second ? 1600 : 1200, 0.15, 0.06); tone('sine', 2400, 600, 0.12, 0.05); },
   captain: (second) => { tone('triangle', second ? 880 : 660, second ? 1760 : 1320, 0.16, 0.1); setTimeout(() => tone('sine', second ? 2640 : 1980, second ? 2700 : 2040, 0.18, 0.06), 70); noise(0.12, 0.06, 5000, 'highpass'); },
   shield: (second) => { tone('triangle', second ? 2100 : 1800, second ? 2050 : 1750, 0.25, 0.08); tone('sine', second ? 3150 : 2700, second ? 3100 : 2650, 0.2, 0.04); noise(0.05, 0.08, 4000, 'highpass'); },
+  rope: (second) => { noise(0.14, 0.1, second ? 2600 : 1800, 'bandpass'); tone('sine', second ? 520 : 380, second ? 1300 : 1000, 0.12, 0.07); },
+  beep: (second) => { tone('square', second ? 1320 : 990, second ? 1320 : 990, 0.06, 0.05); setTimeout(() => tone('square', second ? 1760 : 1320, second ? 1760 : 1320, 0.06, 0.05), 60); },
+  channel: (second) => { noise(0.1, 0.12, 3000, 'highpass'); tone('square', second ? 600 : 400, second ? 600 : 400, 0.04, 0.04); },
+  ding: (second) => { tone('sine', second ? 2349 : 1760, second ? 2349 : 1760, 0.4, 0.1); tone('sine', second ? 4698 : 3520, second ? 4698 : 3520, 0.25, 0.03); },
   chime: (second) => { tone('triangle', second ? 1568 : 1319, second ? 1568 : 1319, 0.18, 0.12); setTimeout(() => tone('triangle', 2093, 2093, 0.2, 0.08), 60); },
 };
 function jumpSound(second) { (jumpSounds[skinById(wardrobe.wear).jump] || jumpSounds.normal)(second); }
@@ -703,9 +715,9 @@ function makeForestObstacle(x, speed) {
     case 'boulder': return { kind, x, w: 40, h: 26 + Math.random() * 8 };
     case 'bigboulder': return { kind: 'boulder', x, w: 52, h: 92 + Math.random() * 12 }; // 壁と同じ：二段ジャンプか、上に乗る
     case 'lion': {
-      // 丸太と同じように、来るのが早いぶん奥に置く
-      const roll = 160;
-      return { kind, x: x + roll * Math.max(0, x - PX) / speed, w: 56, roll, heard: false, passed: false };
+      // 丸太と同じように、来るのが早いぶん奥に置く（森の中は流れが settings.forestSpeed 倍なので、それに合わせる）
+      const roll = 160, flow = speed * settings.forestSpeed;
+      return { kind, x: x + roll * Math.max(0, x - PX) / flow, w: 56, roll, heard: false, passed: false };
     }
   }
 }
@@ -1203,7 +1215,7 @@ function stepSea(dt) {
       if (!G.inWater && G.wipe >= 0.5) {
         // 波で隠れている間に、海の中へ
         G.inWater = true; G.seaCount++; G.seaChests = 0; G.seaSpawned = 0;
-        G.obs = []; G.stars = [];
+        G.obs = []; G.stars = []; G.gadgets = [];
         G.spawnX = W + G.speed * settings.seaSpeed * 1.5;
         Object.assign(p, { y: 200, vy: 0, onGround: false, jumps: 0, holding: false, slideT: 0, stroke: 0 });
         award('sea');
@@ -1221,7 +1233,7 @@ function stepSea(dt) {
       G.wipe += dt / 0.9;
       if (G.inWater && G.wipe >= 0.5) {
         G.inWater = false;
-        G.obs = []; G.stars = [];
+        G.obs = []; G.stars = []; G.gadgets = [];
         G.spawnX = W + G.speed * 1.0 + 150;
         Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, slideT: 0 });
         G.bonus += 200; G.flash = 0.6;
@@ -1338,6 +1350,102 @@ function placeHighStars(cx) {
   }
 }
 
+// ================= 落ちている電子機器 =================
+// 決めた点数を過ぎたら、次のすき間の真ん中に 1 個置く。置いたら true（そのすき間には星を並べない）
+function placeGadget(from, gap) {
+  if (G.score < G.nextGadget || gap < 90) return false;
+  const left = Object.keys(GADGETS).filter((k) => gadgets[k] < settings.gadgetGoal);
+  let pool = left.length ? left : Object.keys(GADGETS); // 全部そろったら、おまけ
+  if (pool.length > 1) pool = pool.filter((k) => k !== G.lastGadget); // 同じ種類が続かないように
+  const type = pool[Math.floor(Math.random() * pool.length)];
+  // 高さも 3 段からランダム（走ったまま／小ジャンプ／大ジャンプ）
+  const y = [GROUND - 30, GROUND - 62, GROUND - 92][Math.floor(Math.random() * 3)] + (Math.random() - 0.5) * 10;
+  G.gadgets.push({ x: from + gap / 2, y, type, taken: false, t: 0 });
+  G.lastGadget = type;
+  rememberGadgetSpot(G.score);
+  G.nextGadget = pickGadgetSpot(G.score + settings.gadgetEvery * 0.5, G.score + settings.gadgetEvery * 1.5);
+  return true;
+}
+// 落ちている場所（点数）を最近の 12 か所まで覚えておき、なるべく同じ所に置かない
+const gadgetSpots = loadJSON('run.gadgetSpots', []);
+function rememberGadgetSpot(score) {
+  gadgetSpots.push(Math.round(score));
+  while (gadgetSpots.length > 12) gadgetSpots.shift();
+  saveJSON('run.gadgetSpots', gadgetSpots);
+}
+// from〜to の中からランダムに選ぶ。前に置いた所から一番はなれた候補にする
+function pickGadgetSpot(from, to) {
+  let best = from, bestFar = -1;
+  for (let i = 0; i < 12; i++) {
+    const c = from + Math.random() * (to - from);
+    const far = gadgetSpots.reduce((m, sp) => Math.min(m, Math.abs(sp - c)), Infinity);
+    if (far > bestFar) { best = c; bestFar = far; }
+    if (far >= 150) break; // 十分はなれていれば決める
+  }
+  return best;
+}
+function takeGadget(g) {
+  g.taken = true; g.t = 0;
+  const info = GADGETS[g.type];
+  const goal = settings.gadgetGoal;
+  gadgets[g.type] = (gadgets[g.type] || 0) + 1;
+  saveJSON('run.gadgets', gadgets);
+  sfx.gadget();
+  for (let i = 0; i < 10; i++) emit({ x: g.x, y: g.y, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 100, life: 0.7, r: 1.5, color: '140,230,255', g: 120, sparkle: true });
+  if (gadgets[g.type] >= goal && !wardrobe.owned.includes(g.type)) {
+    unlockSecret(g.type, `${info.icon} ${info.skin}、起動！`);
+  } else {
+    G.kmText = `${info.icon} ${info.name} ${Math.min(gadgets[g.type], goal)}/${goal}`; G.kmT = 1.4;
+    updateShopTexts();
+  }
+}
+// 小さな家電の絵（x, y が真ん中）
+function drawGadgetIcon(type, x, y) {
+  ctx.lineJoin = 'round';
+  if (type === 'pc') {
+    ctx.fillStyle = '#3a4150'; ctx.fillRect(x - 14, y - 12, 28, 19);
+    ctx.fillStyle = '#4fc3ff'; ctx.fillRect(x - 11, y - 9, 22, 13);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 7, y - 5, 3, 3); ctx.fillRect(x + 4, y - 5, 3, 3);
+    ctx.fillStyle = '#3a4150'; ctx.fillRect(x - 3, y + 7, 6, 4); ctx.fillRect(x - 10, y + 11, 20, 3);
+  } else if (type === 'tv') {
+    ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x - 2, y - 11); ctx.lineTo(x - 8, y - 19); ctx.moveTo(x + 2, y - 11); ctx.lineTo(x + 8, y - 19); ctx.stroke();
+    ctx.fillStyle = '#8a5a2e'; ctx.beginPath(); ctx.roundRect(x - 15, y - 11, 30, 22, 4); ctx.fill();
+    ctx.fillStyle = '#9fd8c8'; ctx.beginPath(); ctx.roundRect(x - 12, y - 8, 19, 16, 3); ctx.fill();
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(x + 11, y - 4, 1.8, 0, Math.PI * 2); ctx.arc(x + 11, y + 3, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.fillStyle = '#f2f2f2'; ctx.beginPath(); ctx.roundRect(x - 16, y - 11, 32, 22, 3); ctx.fill();
+    ctx.fillStyle = '#2c3440'; ctx.fillRect(x - 13, y - 8, 19, 16);
+    ctx.fillStyle = 'rgba(255,200,90,.7)'; ctx.fillRect(x - 11, y - 6, 15, 12);
+    ctx.fillStyle = '#2c3440'; ctx.fillRect(x + 8, y - 8, 6, 4);
+    ctx.fillStyle = '#7ef0a0'; ctx.fillRect(x + 9, y - 7, 4, 2);
+    ctx.fillStyle = '#9aa0aa'; ctx.beginPath(); ctx.arc(x + 11, y + 2, 1.6, 0, Math.PI * 2); ctx.arc(x + 11, y + 7, 1.6, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function drawGadgets(time) {
+  for (const g of G.gadgets) {
+    if (g.x < -30 || g.x > W + 30) continue;
+    if (g.taken) {
+      // 取ったら、くるっと回りながら上へ消える
+      const a = 1 - g.t / 0.6;
+      if (a <= 0) continue;
+      ctx.save(); ctx.globalAlpha = a;
+      ctx.translate(g.x, g.y - g.t * 80); ctx.scale(1 + g.t, 1 + g.t);
+      drawGadgetIcon(g.type, 0, 0);
+      ctx.restore();
+      continue;
+    }
+    const bob = Math.sin(time * 4 + g.x * 0.03) * 3;
+    // 星と見分けやすいように、水色に光らせる
+    const glow = ctx.createRadialGradient(g.x, g.y + bob, 3, g.x, g.y + bob, 30);
+    glow.addColorStop(0, 'rgba(120,220,255,0.6)');
+    glow.addColorStop(1, 'rgba(120,220,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(g.x - 30, g.y + bob - 30, 60, 60);
+    drawGadgetIcon(g.type, g.x, g.y + bob);
+  }
+}
+
 function addStars(n) {
   n *= G.starMul || 1; // 幸運の四つ葉で 2 倍
   wallet += n;
@@ -1447,7 +1555,11 @@ const G = {
   nextPing: 100,
   titleLock: 0,
   stars: [],       // 画面の中の星
+  gadgets: [],     // 画面の中の電子機器（パソコン・テレビ・レンジ）
+  nextGadget: settings.gadgetFirst, // 次に電子機器を置く点数
   runStars: 0,     // 今回取った星
+  missedStars: 0,  // 今回取りのがした星（画面の左へ流れていった数）
+  nightChecked: false, // 夜になった時の判定をもう済ませたか
   rocketT: 0,      // ロケットの残り時間
   boost: 1,        // 今の速さの倍率（ロケット中は大きくなる）
   magnetT: 0,      // 磁石の残り時間
@@ -1479,7 +1591,9 @@ const G = {
 function resetRun() {
   G.speed = settings.startSpeed;
   G.dist = 0; G.bonus = 0; G.score = 0;
-  G.obs = []; G.stars = []; G.runStars = 0;
+  G.obs = []; G.stars = []; G.runStars = 0; G.missedStars = 0; G.nightChecked = false;
+  // 1 個目の場所も毎回変える（gadgetFirst の半分〜2.5 倍）
+  G.gadgets = []; G.lastGadget = null; G.nextGadget = pickGadgetSpot(settings.gadgetFirst * 0.5, settings.gadgetFirst * 2.5);
   G.rocketT = 0; G.boost = 1; G.magnetT = 0; G.shield = false; G.safeT = 0;
   G.slowT = 0; G.slowMul = 1; G.maxJumps = 2; G.starMul = 1; G.nextKm = 1000; G.kmT = 0;
   G.sea = 'land'; G.inWater = false; G.seaT = 0; G.nextSea = settings.seaFirst; G.seaCount = 0; G.wipe = 0; G.waterMul = 1;
@@ -1695,8 +1809,10 @@ function step(dt) {
   const slowTo = G.slowT > 0 ? 0.5 : 1;
   G.slowMul += (slowTo - G.slowMul) * Math.min(1, dt * 5);
   if (G.slowT > 0) { G.slowT -= dt; if (G.slowT <= 0) updateHud(); }
-  // 海の中は水の抵抗で遅くなる
-  G.waterMul += ((G.inWater ? settings.seaSpeed : 1) - G.waterMul) * Math.min(1, dt * 3);
+  // 海の中は水の抵抗で、森の中は木の根や岩で、少し遅くなる
+  const inForest = G.forest === 'entering' || G.forest === 'forest' || G.forest === 'out';
+  const areaTo = G.inWater ? settings.seaSpeed : inForest ? settings.forestSpeed : 1;
+  G.waterMul += (areaTo - G.waterMul) * Math.min(1, dt * 3);
   const flow = G.boost * G.slowMul * G.waterMul;
   const dx = G.speed * flow * dt;
   G.dist += dx;
@@ -1711,7 +1827,14 @@ function step(dt) {
   }
   if (G.kmT > 0) G.kmT -= dt;
   for (const m of MEDALS) if (m.score && G.score >= m.score) award(m.id);
-  if (G.speed >= settings.maxSpeed) award('night');
+  if (G.speed >= settings.maxSpeed) {
+    award('night');
+    // 夜になるまでに、星をひとつも取りのがさなかった
+    if (!G.nightChecked) {
+      G.nightChecked = true;
+      if (G.missedStars === 0 && G.runStars > 0) unlockSecret('athlete', '🧗 アスレチックマン、登場！');
+    }
+  }
   if (G.score >= settings.captainScore && !G.pressedItem) unlockSecret('captain', '⭐ 星のキャプテン、参上！');
   if (G.safeT > 0) G.safeT -= dt;
   if (G.magnetT > 0) { G.magnetT -= dt; if (G.magnetT <= 0) updateHud(); }
@@ -1749,8 +1872,11 @@ function step(dt) {
     }
   }
   for (const s of G.stars) { s.x -= dx; if (s.taken) s.t += dt; }
+  for (const g of G.gadgets) { g.x -= dx; if (g.taken) g.t += dt; }
+  G.gadgets = G.gadgets.filter((g) => g.x > -40 && !(g.taken && g.t > 0.6));
   G.spawnX -= dx;
   G.obs = G.obs.filter((o) => o.x + o.w > -60 && !o.broken);
+  for (const s of G.stars) if (!s.taken && s.x <= -30) G.missedStars++; // 取りのがした星（アスレチックマンの条件）
   G.stars = G.stars.filter((s) => s.x > -30 && !(s.taken && s.t > 0.35));
   stepSea(dt);
   stepForest(dt);
@@ -1770,7 +1896,7 @@ function step(dt) {
       const o = makeForestObstacle(G.spawnX, G.speed);
       G.obs.push(o);
       const gap = nextGap(G.speed, o);
-      if (o.kind !== 'lion' && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
+      if (o.kind !== 'lion' && !placeGadget(G.spawnX + o.w, gap) && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
       G.spawnX += o.w + gap;
       continue;
     }
@@ -1778,7 +1904,7 @@ function step(dt) {
     G.obs.push(o);
     const gap = nextGap(G.speed, o);
     if (o.kind === 'tramp') placeHighStars(G.spawnX + o.w / 2);
-    else if (o.kind !== 'plank' && o.kind !== 'hammer' && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
+    else if (o.kind !== 'plank' && o.kind !== 'hammer' && !placeGadget(G.spawnX + o.w, gap) && Math.random() < settings.starChance) placeStars(G.spawnX + o.w, gap);
     G.spawnX += o.w + gap;
   }
 
@@ -1803,6 +1929,10 @@ function step(dt) {
         s.taken = true; s.t = 0;
         addStars(1); sfx.coin();
       }
+    }
+    // 電子機器（磁石では吸い寄せない。絵が大きいぶん、少し広めに取れる）
+    for (const g of G.gadgets) {
+      if (!g.taken && Math.abs(g.x - c.x) < 26 && Math.abs(g.y - c.y) < (p.slideT > 0 ? 22 : 36)) takeGadget(g);
     }
   }
 
@@ -1909,6 +2039,7 @@ function draw() {
     for (const o of G.obs) if (o.kind !== 'pit' && o.x < W + 40) drawObstacle(o, night);
   }
   drawStars(G.time);
+  drawGadgets(G.time);
   if (G.state !== 'title') {
     if (G.rocketT > 0) drawRocketPack(G.time);
     drawRunner(night, G.time);
@@ -2073,6 +2204,18 @@ document.getElementById('tabSkins').addEventListener('click', () => setTab('skin
 
 // スキンのカード（小さな画面で、そのスキンが走って見える）
 const previews = [];
+// 「ノーマルスキン」（★で買う）と「特別スキン」（ひみつ）の 2 段に分ける
+function skinSection(title, cls) {
+  const sec = document.createElement('section');
+  sec.className = `skinSection ${cls}`;
+  const h = document.createElement('h3'); h.textContent = title; sec.appendChild(h);
+  const row = document.createElement('div'); row.className = 'skinRow'; sec.appendChild(row);
+  skinCardsEl.appendChild(sec);
+  return row;
+}
+const normalRow = skinSection('ノーマルスキン', 'normal');
+const specialRow = skinSection('✨ 特別スキン ✨', 'special');
+const gadgetRow = skinSection('🔌 電子機器スキン', 'gadget');
 for (const sk of SKINS) {
   const card = document.createElement('button');
   card.className = 'card skin';
@@ -2087,14 +2230,25 @@ for (const sk of SKINS) {
   card.addEventListener('click', () => pickSkin(sk, card));
   sk.card = card;
   previews.push({ cv, id: sk.id, seed: Math.random() * 10 });
-  skinCardsEl.appendChild(card);
+  (sk.group === 'gadget' ? gadgetRow : sk.secret ? specialRow : normalRow).appendChild(card);
 }
+
+// ひみつのスキンのヒント（お店で押した時 / カードの説明）
+const SECRET_HINTS = {
+  hero: { tap: () => `ひみつのスキン。アイテムをあと ${usesLeft()} 回使うと現れるよ`, card: () => `ひみつのスキン。アイテムをたくさん使うと…（あと ${usesLeft()} 回）` },
+  captain: { tap: () => 'ひみつのスキン。アイテムを押さずに、ずっと遠くまで走ると現れるよ', card: () => 'ひみつのスキン。アイテムを使わずに、ずっと遠くまで走ると…' },
+  ...Object.fromEntries(Object.entries(GADGETS).map(([id, g]) => [id, {
+    tap: () => `ステージに落ちている${g.name}を ${settings.gadgetGoal} 個集めると現れるよ（今 ${Math.min(gadgets[id], settings.gadgetGoal)} 個）`,
+    card: () => `ステージに落ちている${g.name}を集めると…`,
+  }])),
+  athlete: { tap: () => 'ひみつのスキン。夜になるまでに、星をひとつも取りのがさずに走ると現れるよ', card: () => 'ひみつのスキン。夜になるまでに、星をひとつも取りのがさずに走ると…' },
+};
 
 function pickSkin(sk, card) {
   audioStart();
   if (sk.secret && !wardrobe.owned.includes(sk.id)) {
     sfx.nope();
-    shopMsg.textContent = sk.id === 'captain' ? 'ひみつのスキン。アイテムを押さずに、ずっと遠くまで走ると現れるよ' : `ひみつのスキン。アイテムをあと ${usesLeft()} 回使うと現れるよ`;
+    shopMsg.textContent = SECRET_HINTS[sk.id].tap();
     return;
   }
   if (!wardrobe.owned.includes(sk.id)) {
@@ -2190,12 +2344,15 @@ function updateShopTexts() {
     const owned = wardrobe.owned.includes(sk.id);
     if (sk.secret) {
       // ひみつのスキン：現れるまでは名前も説明も「？？？」
-      sk.card.querySelector('.name').textContent = owned ? sk.name : '？？？';
-      const hint = sk.id === 'captain' ? 'ひみつのスキン。アイテムを使わずに、ずっと遠くまで走ると…' : `ひみつのスキン。アイテムをたくさん使うと…（あと ${usesLeft()} 回）`;
+      // 電子機器スキンは、名前と集めた数を見せる（集める楽しみ）
+      const gadget = GADGETS[sk.id];
+      sk.card.querySelector('.name').textContent = owned || gadget ? sk.name : '？？？';
+      const hint = SECRET_HINTS[sk.id].card();
       sk.card.querySelector('.text').textContent = owned ? sk.text : hint;
       sk.card.classList.toggle('cant', false);
       sk.card.classList.toggle('wearing', wardrobe.wear === sk.id);
-      sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える') : '🔒 ひみつ';
+      sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える')
+        : gadget ? `${gadget.icon} ${Math.min(gadgets[sk.id], settings.gadgetGoal)}/${settings.gadgetGoal}` : '🔒 ひみつ';
       sk.card.querySelector('.have').textContent = owned ? '持っている' : '';
       continue;
     }

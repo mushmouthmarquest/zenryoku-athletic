@@ -43,7 +43,17 @@
       background: transparent; color: #ffe066;
     }
     .tabs button.on { background: #ffe066; color: #3a2400; }
-    #skinCards { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 980px; }
+    #skinCards {
+      display: flex; flex-direction: column; gap: 10px; width: min(96vw, 980px);
+      max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+    }
+    .skinSection { border-radius: 14px; padding: 6px 8px 10px; }
+    .skinSection h3 { margin: 0 0 6px; text-align: center; font-size: clamp(15px, 2.4vw, 19px); color: #fde7d9; }
+    .skinSection.special { border: 2px solid #ffe066; background: rgba(255, 224, 102, .08); box-shadow: 0 0 16px rgba(255, 224, 102, .25); }
+    .skinSection.special h3 { color: #ffe066; }
+    .skinSection.gadget { border: 2px solid #78dcff; background: rgba(120, 220, 255, .08); box-shadow: 0 0 16px rgba(120, 220, 255, .25); }
+    .skinSection.gadget h3 { color: #9be6ff; }
+    .skinRow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
     .card.skin { width: clamp(108px, 14.5vw, 150px); padding: 6px 6px 8px; }
     .card.skin .name { font-size: clamp(13px, 2vw, 16px); }
     .card.skin .text { font-size: clamp(10px, 1.4vw, 12px); min-height: 3.6em; }
@@ -181,6 +191,9 @@
       #cards .card .price { font-size: 15px; }
       #cards .card .have { font-size: 10px; }
       .card.skin { width: 112px; }
+      #skinCards { max-height: 56vh; gap: 6px; }
+      .skinSection { padding: 4px 6px 6px; }
+      .skinSection h3 { font-size: 14px; margin-bottom: 4px; }
       .card.skin .text { display: none; }
       .card.skin .preview { aspect-ratio: 16 / 9; }
       #title .wear { display: none; }

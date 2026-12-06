@@ -13,6 +13,12 @@ export const SKINS = [
   { id: 'hero', name: '盾のヒーロー', price: 0, secret: true, text: '稲妻の盾を持つヒーロー。みんなのピンチに走ってくる！', jump: 'shield' },
   // ひみつのスキン：アイテムを押さずに settings.captainScore 点まで走ると現れる
   { id: 'captain', name: '星のキャプテン', price: 0, secret: true, text: '星の国から来た隊長。アイテムに頼らず走りぬいた人だけが会える', jump: 'captain' },
+  // ひみつ その 3：夜になるまでに、星をひとつも取りのがさずに走ると現れる
+  { id: 'athlete', name: 'アスレチックマン', price: 0, secret: true, text: 'どんなアスレチックも登りきる達人。星はひとつも見のがさない！', jump: 'rope' },
+  // 電子機器スキン：ステージに落ちているパソコン・テレビ・レンジを、それぞれ settings.gadgetGoal 個集めると現れる
+  { id: 'pc', name: 'パソコンマン', price: 0, secret: true, group: 'gadget', text: '画面の顔で気持ちを伝える。計算は一番速い', jump: 'beep' },
+  { id: 'tv', name: 'テレビマン', price: 0, secret: true, group: 'gadget', text: 'アンテナで電波をキャッチ。チャンネルを変えると元気になる', jump: 'channel' },
+  { id: 'oven', name: 'レンジマン', price: 0, secret: true, group: 'gadget', text: 'お腹の中はいつもポカポカ。ゴールしたら「チン！」', jump: 'ding' },
 ];
 export const skinById = (id) => SKINS.find((s) => s.id === id) || SKINS[0];
 
@@ -25,6 +31,10 @@ const PALETTES = {
   sentinel: { skin: '#3a2b58', shirt: '#2a1f3d', pants: '#211a33', shoe: '#120d1e', hair: null, arm: '#2f2447' },
   captain: { skin: '#ffd6ad', shirt: '#1f2f6b', pants: '#1a2658', shoe: '#f2c14e', hair: null, arm: '#1f2f6b' },
   hero: { skin: '#ffd6ad', shirt: '#13a36b', pants: '#0e7a52', shoe: '#c9d1dc', hair: '#3a2416', arm: '#13a36b' },
+  athlete: { skin: '#ffd6ad', shirt: '#ff7a1a', pants: '#1e1e26', shoe: '#ff7a1a', hair: '#2a1a10', arm: '#ffd6ad' },
+  pc: { skin: '#3a4150', shirt: '#7a8494', pants: '#3a4150', shoe: '#2a2f3a', hair: null, arm: '#7a8494' },
+  tv: { skin: '#8a5a2e', shirt: '#a8743e', pants: '#5a3a1e', shoe: '#2b2b2b', hair: null, arm: '#a8743e' },
+  oven: { skin: '#f2f2f2', shirt: '#e6e8ec', pants: '#9aa0aa', shoe: '#5a606a', hair: null, arm: '#d6d9de' },
   gold: { skin: '#ffe9a8', shirt: '#f2b705', pants: '#c98a00', shoe: '#fff4c2', hair: '#a86b00', arm: '#ffd45c' },
 };
 
@@ -179,6 +189,31 @@ function torsoDetail(ctx, skin, x1, y1, x2, y2, time) {
     ctx.beginPath(); ctx.ellipse(x2 - 1, y2 + 6, 4.5, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(x1 - 5, y1 - 2); ctx.lineTo(x1 + 6, y1 - 3); ctx.stroke();
+  } else if (skin === 'athlete') {
+    // 黒い脇のライン・肩から斜めに巻いたロープ・胸の「A」
+    ctx.strokeStyle = '#1e1e26'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x1 - 4, y1); ctx.lineTo(x2 - 4, y2 + 2); ctx.stroke();
+    ropeLine(ctx, x2 + 4, y2 + 1, x1 - 4, y1 - 3);
+    const mx = x2 + 0.5, my = y2 + 6;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(mx - 2.6, my + 3); ctx.lineTo(mx, my - 3); ctx.lineTo(mx + 2.6, my + 3);
+    ctx.moveTo(mx - 1.4, my + 0.8); ctx.lineTo(mx + 1.4, my + 0.8); ctx.stroke();
+  } else if (skin === 'pc') {
+    // 胸のキーボード
+    const mx = (x1 + x2) / 2 + 1, my = (y1 + y2) / 2;
+    ctx.fillStyle = '#2a2f3a'; ctx.fillRect(mx - 4.5, my - 3, 9, 6);
+    ctx.fillStyle = '#c9d1dc';
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) ctx.fillRect(mx - 3.5 + k * 2.6, my - 2 + r * 2.4, 1.6, 1.4);
+  } else if (skin === 'tv') {
+    // 木目の線とつまみ
+    ctx.strokeStyle = '#7a4e24'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x1 - 3, y1 - 4); ctx.lineTo(x2 - 3, y2 + 4); ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc((x1 + x2) / 2 + 2, (y1 + y2) / 2, 1.6, 0, Math.PI * 2); ctx.fill();
+  } else if (skin === 'oven') {
+    // お腹のボタン（ときどき緑に光る）
+    const mx = (x1 + x2) / 2 + 2, my = (y1 + y2) / 2;
+    ctx.fillStyle = '#9aa0aa'; ctx.beginPath(); ctx.arc(mx, my - 2, 1.5, 0, Math.PI * 2); ctx.arc(mx, my + 2.5, 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = (time % 1) < 0.5 ? '#7ef0a0' : '#3a8a5a'; ctx.fillRect(mx - 2, my - 7, 4, 2);
   } else if (skin === 'gold') {
     ctx.fillStyle = '#fff6cf';
     ctx.beginPath(); ctx.arc((x1 + x2) / 2 + 2, (y1 + y2) / 2, 2.2, 0, Math.PI * 2); ctx.fill();
@@ -298,6 +333,69 @@ function head(ctx, skin, C, x, y, time, ghost, tilt) {
       ctx.beginPath(); ctx.moveTo(x + 3, y + 4); ctx.lineTo(x + 6.5, y + 4); ctx.stroke();
       break;
     }
+    case 'athlete': {
+      // 短い髪と、オレンジのヘッドバンド（後ろに短くなびく）
+      ctx.fillStyle = C.skin; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.hair; ctx.beginPath(); ctx.arc(x - 1, y - 3, 8.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+      ctx.fillStyle = '#ff7a1a'; ctx.fillRect(x - 8.5, y - 4, 17, 3.2);
+      ctx.fillStyle = '#1e1e26'; ctx.fillRect(x - 8.5, y - 3, 17, 1);
+      ctx.strokeStyle = '#ff7a1a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 8, y - 3);
+      ctx.lineTo(x - 14, y - 5 + Math.sin(time * 20) * 2); ctx.moveTo(x - 8, y - 2);
+      ctx.lineTo(x - 13, y + 1 + Math.sin(time * 20 + 1) * 2); ctx.stroke();
+      ctx.fillStyle = '#222'; ctx.fillRect(x + 3, y, 2, 2.5);
+      // にっと笑う
+      ctx.strokeStyle = '#8a4a2a'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x + 4.5, y + 3, 2.2, 0.2, Math.PI * 0.8); ctx.stroke();
+      break;
+    }
+    case 'pc': {
+      // 頭がモニター。画面の顔は、ときどき表情が変わる
+      ctx.fillStyle = C.skin; ctx.beginPath(); ctx.roundRect(x - 11, y - 10, 22, 17, 2); ctx.fill();
+      ctx.fillStyle = '#4fc3ff'; ctx.fillRect(x - 9, y - 8, 18, 13);
+      ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x - 9, y - 8, 18, 2);
+      const mood = Math.floor(time / 1.5) % 3;
+      ctx.fillStyle = '#0d2a4a';
+      if (mood === 1) {
+        // ^ ^
+        ctx.strokeStyle = '#0d2a4a'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(x - 4, y - 2); ctx.lineTo(x - 2.5, y - 4); ctx.lineTo(x - 1, y - 2);
+        ctx.moveTo(x + 2, y - 2); ctx.lineTo(x + 3.5, y - 4); ctx.lineTo(x + 5, y - 2); ctx.stroke();
+      } else {
+        ctx.fillRect(x - 3.5, y - 4, 2, mood === 2 ? 1 : 3); ctx.fillRect(x + 2.5, y - 4, 2, mood === 2 ? 1 : 3);
+      }
+      ctx.fillRect(x - 1.5, y + 1, 4, 1.2);
+      ctx.fillStyle = C.skin; ctx.fillRect(x - 2, y + 7, 4, 3); // 首（スタンド）
+      break;
+    }
+    case 'tv': {
+      // 頭がブラウン管テレビ。アンテナ 2 本、画面に顔と走査線
+      ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1.2;
+      const sway = Math.sin(time * 6) * 1.5;
+      ctx.beginPath(); ctx.moveTo(x - 1, y - 10); ctx.lineTo(x - 7 + sway, y - 19); ctx.moveTo(x + 1, y - 10); ctx.lineTo(x + 7 + sway, y - 19); ctx.stroke();
+      ctx.fillStyle = '#ff3d3d'; ctx.beginPath(); ctx.arc(x - 7 + sway, y - 19, 1.3, 0, Math.PI * 2); ctx.arc(x + 7 + sway, y - 19, 1.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.skin; ctx.beginPath(); ctx.roundRect(x - 11, y - 10, 23, 18, 3); ctx.fill();
+      ctx.fillStyle = '#9fd8c8'; ctx.beginPath(); ctx.roundRect(x - 9, y - 8, 15, 14, 3); ctx.fill();
+      ctx.fillStyle = '#1d3a34'; ctx.fillRect(x - 5, y - 4, 2, 2.5); ctx.fillRect(x + 1, y - 4, 2, 2.5);
+      ctx.strokeStyle = '#1d3a34'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x - 1, y + 0.5, 2.5, 0.2, Math.PI - 0.2); ctx.stroke();
+      // 走査線（下へ流れる）
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x - 9, y - 8 + ((time * 20) % 14), 15, 1);
+      ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(x + 9, y - 4, 1.4, 0, Math.PI * 2); ctx.arc(x + 9, y + 1, 1.4, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+    case 'oven': {
+      // 頭が電子レンジ。窓の中に顔、横に時間の数字
+      ctx.fillStyle = C.skin; ctx.beginPath(); ctx.roundRect(x - 12, y - 9, 25, 17, 2); ctx.fill();
+      ctx.fillStyle = '#2c3440'; ctx.fillRect(x - 10, y - 7, 15, 13);
+      ctx.fillStyle = `rgba(255,200,90,${0.55 + Math.sin(time * 4) * 0.15})`; ctx.fillRect(x - 9, y - 6, 13, 11);
+      ctx.fillStyle = '#3a2410'; ctx.fillRect(x - 6, y - 3, 2, 2.5); ctx.fillRect(x, y - 3, 2, 2.5);
+      ctx.fillRect(x - 4, y + 1.5, 5, 1.2);
+      ctx.fillStyle = '#2c3440'; ctx.fillRect(x + 6, y - 7, 6, 4);
+      ctx.fillStyle = '#7ef0a0'; ctx.fillRect(x + 7, y - 6, 1, 2); ctx.fillRect(x + 9, y - 6, 1, 2); ctx.fillRect(x + 10.5, y - 6, 1, 2);
+      ctx.fillStyle = '#9aa0aa'; ctx.beginPath(); ctx.arc(x + 9, y + 0, 1.4, 0, Math.PI * 2); ctx.arc(x + 9, y + 4, 1.4, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
     case 'gold': {
       ctx.fillStyle = C.skin; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = C.hair; ctx.beginPath(); ctx.arc(x - 1, y - 3, 8.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
@@ -319,6 +417,18 @@ function head(ctx, skin, C, x, y, time, ghost, tilt) {
       ctx.stroke();
       ctx.fillStyle = '#222'; ctx.fillRect(x + 3, y, 2, 2.5);
     }
+  }
+}
+
+// アスレチックマンのロープ（ねじれた模様つき）
+function ropeLine(ctx, x1, y1, x2, y2) {
+  ctx.strokeStyle = '#c9a36a'; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 0.8;
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
+    ctx.beginPath(); ctx.moveTo(x - 1, y - 1.2); ctx.lineTo(x + 1, y + 1.2); ctx.stroke();
   }
 }
 
@@ -419,6 +529,21 @@ export function skinTrail(id, st, dt, speed, emit) {
       break;
     case 'hero':
       if (!st.swim && Math.random() < dt * 4) emit({ x: st.cx + 12, y: st.y - 34, vx: -60, vy: -10, life: 0.5, r: 1.4, color: '255,236,150', g: 0, sparkle: true });
+      break;
+    case 'athlete':
+      if (st.air && Math.random() < dt * 12) emit({ x: st.cx - 4 + Math.random() * 8, y: st.y - 30 + Math.random() * 10, vx: -50, vy: 10, life: 0.4, r: 1.5, color: '255,255,255', g: 60 });
+      break;
+    case 'pc':
+      // 緑の小さな点（データ）が後ろへ流れる
+      if (Math.random() < dt * 12) emit({ x: back, y: st.y - 14 - Math.random() * 40, vx: -80, vy: 0, life: 0.5, r: 1.1, color: '126,240,160', g: 0 });
+      break;
+    case 'tv':
+      // 砂嵐の点
+      if (Math.random() < dt * 14) emit({ x: st.cx + (Math.random() - 0.5) * 20, y: st.y - 60 + Math.random() * 14, vx: -50, vy: (Math.random() - 0.5) * 40, life: 0.3, r: 1, color: Math.random() < 0.5 ? '255,255,255' : '120,120,120', g: 0 });
+      break;
+    case 'oven':
+      // 湯気
+      if (Math.random() < dt * 6) emit({ x: st.cx - 2, y: st.y - 64, vx: -30, vy: -40, life: 0.8, r: 2, color: '245,245,250', g: -20, grow: 2 });
       break;
     case 'gold':
       if (Math.random() < dt * 16) emit({ x: back + Math.random() * 16, y: st.y - Math.random() * 56, vx: -40, vy: -20, life: 0.7, r: 1.5, color: '255,230,120', g: 40, sparkle: true });
