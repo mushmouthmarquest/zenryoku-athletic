@@ -89,14 +89,17 @@ function countItemUse(n = 1) {
   itemUses += n;
   try { localStorage.setItem('run.itemUses', String(itemUses)); } catch { /* 保存できなくても遊べる */ }
   if (itemUses >= 10) award('items10');
-  if (heroLocked() && itemUses >= settings.heroUses) {
-    wardrobe.owned.push('hero');
-    saveWardrobe();
-    G.kmText = '🛡️ 盾のヒーロー、出動！'; G.kmT = 2.2;
-    sfx.hero();
-    confetti(innerWidth / 2, innerHeight / 3, 80);
-    updateShopTexts();
-  }
+  if (heroLocked() && itemUses >= settings.heroUses) unlockSecret('hero', '🛡️ 盾のヒーロー、出動！');
+}
+// ひみつのスキンが現れる（帯・ファンファーレ・紙吹雪）
+function unlockSecret(id, text) {
+  if (wardrobe.owned.includes(id)) return;
+  wardrobe.owned.push(id);
+  saveWardrobe();
+  G.kmText = text; G.kmT = 2.2;
+  sfx.hero();
+  confetti(innerWidth / 2, innerHeight / 3, 80);
+  updateShopTexts();
 }
 
 // メダル（取った日時）と、今までに集めた星の合計
@@ -190,6 +193,7 @@ const jumpSounds = {
   ninja: () => noise(0.12, 0.12, 2500, 'highpass'),
   whistle: (second) => { tone('sine', second ? 1180 : 980, second ? 1240 : 1020, 0.25, 0.09); tone('sine', second ? 1480 : 1230, second ? 1540 : 1270, 0.25, 0.06); noise(0.2, 0.08, 3000, 'highpass'); },
   synth: (second) => { tone('sawtooth', second ? 300 : 200, second ? 1600 : 1200, 0.15, 0.06); tone('sine', 2400, 600, 0.12, 0.05); },
+  captain: (second) => { tone('triangle', second ? 880 : 660, second ? 1760 : 1320, 0.16, 0.1); setTimeout(() => tone('sine', second ? 2640 : 1980, second ? 2700 : 2040, 0.18, 0.06), 70); noise(0.12, 0.06, 5000, 'highpass'); },
   shield: (second) => { tone('triangle', second ? 2100 : 1800, second ? 2050 : 1750, 0.25, 0.08); tone('sine', second ? 3150 : 2700, second ? 3100 : 2650, 0.2, 0.04); noise(0.05, 0.08, 4000, 'highpass'); },
   chime: (second) => { tone('triangle', second ? 1568 : 1319, second ? 1568 : 1319, 0.18, 0.12); setTimeout(() => tone('triangle', 2093, 2093, 0.2, 0.08), 60); },
 };
@@ -1469,6 +1473,7 @@ const G = {
   nextForest: settings.forestFirst, // 次に森が来る点数
   // メダル用に、この回で数えるもの
   lions: 0, slides: 0, planks: 0, seaDone: 0,
+  pressedItem: false, // この回でロケット・磁石・スロー時計を押したか（星のキャプテン用）
 };
 
 function resetRun() {
@@ -1480,6 +1485,7 @@ function resetRun() {
   G.sea = 'land'; G.inWater = false; G.seaT = 0; G.nextSea = settings.seaFirst; G.seaCount = 0; G.wipe = 0; G.waterMul = 1;
   G.forest = 'land'; G.forestT = 0; G.forestMix = 0; G.nextForest = settings.forestFirst;
   G.lions = 0; G.slides = 0; G.planks = 0; G.seaDone = 0;
+  G.pressedItem = false; // この回でロケット・磁石・スロー時計を押したか
   G.spawnX = W + 300; // 最初の障害物まで少し余裕を持たせる
   G.nextPing = 100;
   Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, holdT: 0, slideT: 0, jumpedAt: -1 });
@@ -1508,7 +1514,7 @@ function startRun() {
 // ================= アイテムを使う =================
 function useRocket() {
   if (G.state !== 'run' || bag.rocket <= 0 || G.rocketT > 0 || G.sea !== 'land') return; // 海の中と切りかわり中は使えない
-  bag.rocket--; saveShop(); countItemUse();
+  bag.rocket--; saveShop(); countItemUse(); G.pressedItem = true;
   G.rocketT = settings.rocketTime;
   p.slideT = 0; p.onGround = false; p.vy = 0; p.jumps = 2; p.holding = false;
   sfx.rocket();
@@ -1527,14 +1533,14 @@ function endRocket() {
 }
 function useMagnet() {
   if (G.state !== 'run' || bag.magnet <= 0 || G.magnetT > 0) return;
-  bag.magnet--; saveShop(); countItemUse();
+  bag.magnet--; saveShop(); countItemUse(); G.pressedItem = true;
   G.magnetT = settings.magnetTime;
   sfx.magnet();
   updateHud();
 }
 function useSlow() {
   if (G.state !== 'run' || bag.slow <= 0 || G.slowT > 0) return;
-  bag.slow--; saveShop(); countItemUse();
+  bag.slow--; saveShop(); countItemUse(); G.pressedItem = true;
   G.slowT = settings.slowTime;
   sfx.slow();
   updateHud();
@@ -1706,6 +1712,7 @@ function step(dt) {
   if (G.kmT > 0) G.kmT -= dt;
   for (const m of MEDALS) if (m.score && G.score >= m.score) award(m.id);
   if (G.speed >= settings.maxSpeed) award('night');
+  if (G.score >= settings.captainScore && !G.pressedItem) unlockSecret('captain', '⭐ 星のキャプテン、参上！');
   if (G.safeT > 0) G.safeT -= dt;
   if (G.magnetT > 0) { G.magnetT -= dt; if (G.magnetT <= 0) updateHud(); }
 
@@ -2087,7 +2094,7 @@ function pickSkin(sk, card) {
   audioStart();
   if (sk.secret && !wardrobe.owned.includes(sk.id)) {
     sfx.nope();
-    shopMsg.textContent = `ひみつのスキン。アイテムをあと ${usesLeft()} 回使うと現れるよ`;
+    shopMsg.textContent = sk.id === 'captain' ? 'ひみつのスキン。アイテムを押さずに、ずっと遠くまで走ると現れるよ' : `ひみつのスキン。アイテムをあと ${usesLeft()} 回使うと現れるよ`;
     return;
   }
   if (!wardrobe.owned.includes(sk.id)) {
@@ -2184,7 +2191,8 @@ function updateShopTexts() {
     if (sk.secret) {
       // ひみつのスキン：現れるまでは名前も説明も「？？？」
       sk.card.querySelector('.name').textContent = owned ? sk.name : '？？？';
-      sk.card.querySelector('.text').textContent = owned ? sk.text : `ひみつのスキン。アイテムをたくさん使うと…（あと ${usesLeft()} 回）`;
+      const hint = sk.id === 'captain' ? 'ひみつのスキン。アイテムを使わずに、ずっと遠くまで走ると…' : `ひみつのスキン。アイテムをたくさん使うと…（あと ${usesLeft()} 回）`;
+      sk.card.querySelector('.text').textContent = owned ? sk.text : hint;
       sk.card.classList.toggle('cant', false);
       sk.card.classList.toggle('wearing', wardrobe.wear === sk.id);
       sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える') : '🔒 ひみつ';

@@ -50,6 +50,7 @@ export const settings = {
   sentinelPrice: 500,  // センチネル
   goldPrice: 1000,     // 伝説のランナー
   heroUses: 100,       // ？？？（ひみつ）が現れるまでに、アイテムを使う回数
+  captainScore: 15000, // ？？？（ひみつ その 2）：アイテムを押さずに、この点数まで走ると現れる
 
   // --- 海 ---
   seaFirst: 800,       // 最初に海が来る点数

@@ -11,6 +11,8 @@ export const SKINS = [
   { id: 'gold', name: '伝説のランナー', price: settings.goldPrice, text: '全部のメダルを目指す人へ', jump: 'chime' },
   // ひみつのスキン：星では買えない。アイテムを settings.heroUses 回使うと現れる
   { id: 'hero', name: '盾のヒーロー', price: 0, secret: true, text: '稲妻の盾を持つヒーロー。みんなのピンチに走ってくる！', jump: 'shield' },
+  // ひみつのスキン：アイテムを押さずに settings.captainScore 点まで走ると現れる
+  { id: 'captain', name: '星のキャプテン', price: 0, secret: true, text: '星の国から来た隊長。アイテムに頼らず走りぬいた人だけが会える', jump: 'captain' },
 ];
 export const skinById = (id) => SKINS.find((s) => s.id === id) || SKINS[0];
 
@@ -21,6 +23,7 @@ const PALETTES = {
   ninja: { skin: '#ffd6ad', shirt: '#22222e', pants: '#22222e', shoe: '#3a3a48', hair: '#22222e', arm: '#2c2c3a' },
   steam: { skin: '#b9b4a8', shirt: '#c99a3e', pants: '#8a5a2b', shoe: '#3b332d', hair: null, arm: '#a87b35' },
   sentinel: { skin: '#3a2b58', shirt: '#2a1f3d', pants: '#211a33', shoe: '#120d1e', hair: null, arm: '#2f2447' },
+  captain: { skin: '#ffd6ad', shirt: '#1f2f6b', pants: '#1a2658', shoe: '#f2c14e', hair: null, arm: '#1f2f6b' },
   hero: { skin: '#ffd6ad', shirt: '#13a36b', pants: '#0e7a52', shoe: '#c9d1dc', hair: '#3a2416', arm: '#13a36b' },
   gold: { skin: '#ffe9a8', shirt: '#f2b705', pants: '#c98a00', shoe: '#fff4c2', hair: '#a86b00', arm: '#ffd45c' },
 };
@@ -60,6 +63,7 @@ function body(ctx, skin, st, ghost = false) {
     const hipX = cx - 4, hipY = y - 10;
     if (!ghost && skin === 'ninja') scarf(ctx, hipX - 22, y - 26, time, 1.4);
     if (!ghost && skin === 'hero') cape(ctx, hipX - 14, y - 22, time, 'slide');
+    if (!ghost && skin === 'captain') { cape(ctx, hipX - 14, y - 22, time, 'slide', '#f2c14e', 1.5); cape(ctx, hipX - 14, y - 22, time, 'slide', '#1f2f6b', 1.3); }
     limb(ctx, hipX, hipY, hipX + 16, y - 6, hipX + 30, y - 4, C.pants, 6 * thin);
     limb(ctx, hipX, hipY, hipX + 12, y - 2, hipX + 24, y - 1, C.pants, 6 * thin);
     ctx.fillStyle = C.shoe; ctx.fillRect(hipX + 28, y - 8, 6, 6);
@@ -79,6 +83,11 @@ function body(ctx, skin, st, ghost = false) {
   if (!ghost && skin === 'ninja') scarf(ctx, hipX - 1, shoulderY - 6, time, 1, !!st.swim);
   if (!ghost && skin === 'steam') smokestack(ctx, hipX - 7, shoulderY);
   if (!ghost && skin === 'hero') cape(ctx, hipX + 2, shoulderY + 1, time, st.swim ? 'swim' : 'run');
+  if (!ghost && skin === 'captain') {
+    // 長い紺のマント（裏地が金色）
+    cape(ctx, hipX + 2, shoulderY + 1, time, st.swim ? 'swim' : 'run', '#f2c14e', 1.55);
+    cape(ctx, hipX + 2, shoulderY + 1, time, st.swim ? 'swim' : 'run', '#1f2f6b', 1.4);
+  }
   if (!ghost && skin === 'hero' && st.swim) heroShield(ctx, hipX - 7, shoulderY + 12, time); // 泳ぐ時は背中にしょう
   if (!ghost && skin === 'fish') backFin(ctx, hipX - 3, shoulderY + 4, st.swim ? time * 2.5 : time, st.swim ? 2.5 : 1);
 
@@ -158,6 +167,12 @@ function torsoDetail(ctx, skin, x1, y1, x2, y2, time) {
   } else if (skin === 'ninja') {
     ctx.strokeStyle = '#8a1c1c'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(x1 - 5, y1 - 2); ctx.lineTo(x1 + 6, y1 - 3); ctx.stroke(); // 帯
+  } else if (skin === 'captain') {
+    // 金のベルトと、胸の金のライン（星は付けない）
+    ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(x1 - 5, y1 - 2); ctx.lineTo(x1 + 6, y1 - 3); ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x2 - 4, y2 + 4); ctx.lineTo(x2 + 4, y2 + 8); ctx.stroke();
   } else if (skin === 'hero') {
     // 銀の胸当てと金のベルト
     ctx.fillStyle = '#c9d1dc';
@@ -255,6 +270,21 @@ function head(ctx, skin, C, x, y, time, ghost, tilt) {
       ctx.beginPath(); ctx.arc(x - 6, y - 24, 1.8, 0, Math.PI * 2); ctx.fill();
       break;
     }
+    case 'captain': {
+      // 銀のヘルメット・水色のバイザー・おでこの小さな金の星
+      ctx.fillStyle = C.skin; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#c9d1dc';
+      ctx.beginPath(); ctx.arc(x - 0.5, y - 1, 9.2, Math.PI * 0.9, Math.PI * 2.1); ctx.fill();
+      ctx.fillRect(x - 9.5, y - 2, 4, 8); // 耳当て
+      ctx.fillStyle = '#7fd6ff';
+      ctx.beginPath(); ctx.roundRect(x - 2, y - 3.5, 11, 4.5, 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(x + 1, y - 3, 3, 1.2);
+      ctx.fillStyle = '#f2c14e';
+      starShape(ctx, x + 1, y - 7, 2.6);
+      ctx.strokeStyle = '#8a4a2a'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x + 3, y + 4.5); ctx.lineTo(x + 6.5, y + 4); ctx.stroke();
+      break;
+    }
     case 'hero': {
       ctx.fillStyle = C.skin; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = C.hair; ctx.beginPath(); ctx.arc(x - 1, y - 3, 8.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
@@ -320,14 +350,24 @@ function pistons(ctx, hipX, hipY, s) {
   ctx.strokeStyle = '#d9d2c3'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(hipX - 2, hipY + 2); ctx.lineTo(hipX + s * 6, hipY + 13); ctx.stroke();
 }
+// 小さな星の形
+function starShape(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+}
 // 盾のヒーローのマント（後ろに短くなびく）
-function cape(ctx, x, y, time, mode) {
-  const w = Math.sin(time * 16) * 2.5;
-  ctx.fillStyle = '#f2b705';
+// color：色 / len：長さの倍率（星のキャプテンは長い）
+function cape(ctx, x, y, time, mode, color = '#f2b705', len = 1) {
+  const w = Math.sin(time * 16) * 2.5, L = len;
+  ctx.fillStyle = color;
   ctx.beginPath(); ctx.moveTo(x, y);
-  if (mode === 'swim') { ctx.lineTo(x - 8 + w, y + 22); ctx.lineTo(x + 2 - w, y + 24); }
-  else if (mode === 'slide') { ctx.lineTo(x - 18, y - 4 + w); ctx.lineTo(x - 16, y + 6 - w); }
-  else { ctx.lineTo(x - 17, y + 12 + w); ctx.lineTo(x - 9, y + 21 - w); }
+  if (mode === 'swim') { ctx.lineTo(x - 8 * L + w, y + 22 * L); ctx.lineTo(x + 2 - w, y + 24 * L); }
+  else if (mode === 'slide') { ctx.lineTo(x - 18 * L, y - 4 + w); ctx.lineTo(x - 16 * L, y + 6 - w); }
+  else { ctx.lineTo(x - 17 * L, y + 12 * L + w); ctx.lineTo(x - 9 * L, y + 21 * L - w); }
   ctx.closePath(); ctx.fill();
 }
 // 丸い盾：金のふち・緑の面・オレンジの稲妻。ときどき光が走る
@@ -373,6 +413,9 @@ export function skinTrail(id, st, dt, speed, emit) {
     }
     case 'sentinel':
       if (Math.random() < dt * 18) emit({ x: back, y: st.y - 10 - Math.random() * 40, vx: -60, vy: 0, life: 0.5, r: 1.2 + Math.random(), color: '88,225,255', g: 0 });
+      break;
+    case 'captain':
+      if (Math.random() < dt * 10) emit({ x: back - 6 + Math.random() * 6, y: st.y - 20 - Math.random() * 30, vx: -70, vy: Math.random() * 20 - 10, life: 0.6, r: 1.3, color: '255,220,110', g: 0, sparkle: true });
       break;
     case 'hero':
       if (!st.swim && Math.random() < dt * 4) emit({ x: st.cx + 12, y: st.y - 34, vx: -60, vy: -10, life: 0.5, r: 1.4, color: '255,236,150', g: 0, sparkle: true });
