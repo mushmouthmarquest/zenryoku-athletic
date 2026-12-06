@@ -19,6 +19,8 @@ export const SKINS = [
   { id: 'pc', name: 'パソコンマン', price: 0, secret: true, group: 'gadget', text: '画面の顔で気持ちを伝える。計算は一番速い', jump: 'beep' },
   { id: 'tv', name: 'テレビマン', price: 0, secret: true, group: 'gadget', text: 'アンテナで電波をキャッチ。チャンネルを変えると元気になる', jump: 'channel' },
   { id: 'oven', name: 'レンジマン', price: 0, secret: true, group: 'gadget', text: 'お腹の中はいつもポカポカ。ゴールしたら「チン！」', jump: 'ding' },
+  // 魔界ランク：魔界を settings.demonPlays 回遊ぶと現れる
+  { id: 'demon', name: '悪魔', price: 0, secret: true, group: 'makai', text: '魔界の主。コウモリの羽で、ちょっとだけ空を泳ぐ', jump: 'demon' },
 ];
 export const skinById = (id) => SKINS.find((s) => s.id === id) || SKINS[0];
 
@@ -35,6 +37,7 @@ const PALETTES = {
   pc: { skin: '#3a4150', shirt: '#7a8494', pants: '#3a4150', shoe: '#2a2f3a', hair: null, arm: '#7a8494' },
   tv: { skin: '#8a5a2e', shirt: '#a8743e', pants: '#5a3a1e', shoe: '#2b2b2b', hair: null, arm: '#a8743e' },
   oven: { skin: '#f2f2f2', shirt: '#e6e8ec', pants: '#9aa0aa', shoe: '#5a606a', hair: null, arm: '#d6d9de' },
+  demon: { skin: '#d6303a', shirt: '#3a1a4a', pants: '#1a0a22', shoe: '#0a0508', hair: '#140810', arm: '#d6303a' },
   gold: { skin: '#ffe9a8', shirt: '#f2b705', pants: '#c98a00', shoe: '#fff4c2', hair: '#a86b00', arm: '#ffd45c' },
 };
 
@@ -73,6 +76,7 @@ function body(ctx, skin, st, ghost = false) {
     const hipX = cx - 4, hipY = y - 10;
     if (!ghost && skin === 'ninja') scarf(ctx, hipX - 22, y - 26, time, 1.4);
     if (!ghost && skin === 'hero') cape(ctx, hipX - 14, y - 22, time, 'slide');
+    if (!ghost && skin === 'demon') { demonTail(ctx, hipX + 2, hipY, time); demonWings(ctx, hipX - 12, y - 22, time, false); }
     if (!ghost && skin === 'captain') { cape(ctx, hipX - 14, y - 22, time, 'slide', '#f2c14e', 1.5); cape(ctx, hipX - 14, y - 22, time, 'slide', '#1f2f6b', 1.3); }
     limb(ctx, hipX, hipY, hipX + 16, y - 6, hipX + 30, y - 4, C.pants, 6 * thin);
     limb(ctx, hipX, hipY, hipX + 12, y - 2, hipX + 24, y - 1, C.pants, 6 * thin);
@@ -99,6 +103,7 @@ function body(ctx, skin, st, ghost = false) {
     cape(ctx, hipX + 2, shoulderY + 1, time, st.swim ? 'swim' : 'run', '#1f2f6b', 1.4);
   }
   if (!ghost && skin === 'hero' && st.swim) heroShield(ctx, hipX - 7, shoulderY + 12, time); // 泳ぐ時は背中にしょう
+  if (!ghost && skin === 'demon') { demonTail(ctx, hipX - 2, hipY + 2, time); demonWings(ctx, hipX - 1, shoulderY + 4, time, st.air); }
   if (!ghost && skin === 'fish') backFin(ctx, hipX - 3, shoulderY + 4, st.swim ? time * 2.5 : time, st.swim ? 2.5 : 1);
 
   let feet;
@@ -214,6 +219,12 @@ function torsoDetail(ctx, skin, x1, y1, x2, y2, time) {
     const mx = (x1 + x2) / 2 + 2, my = (y1 + y2) / 2;
     ctx.fillStyle = '#9aa0aa'; ctx.beginPath(); ctx.arc(mx, my - 2, 1.5, 0, Math.PI * 2); ctx.arc(mx, my + 2.5, 1.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = (time % 1) < 0.5 ? '#7ef0a0' : '#3a8a5a'; ctx.fillRect(mx - 2, my - 7, 4, 2);
+  } else if (skin === 'demon') {
+    // 紫の服のふちどりと、胸の赤い宝石
+    ctx.strokeStyle = '#7a2a8a'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x1 - 5, y1 - 2); ctx.lineTo(x1 + 6, y1 - 3); ctx.stroke();
+    ctx.save(); ctx.shadowColor = '#ff2030'; ctx.shadowBlur = 6; ctx.fillStyle = '#ff3a4a';
+    ctx.beginPath(); ctx.arc(x2, y2 + 6, 1.8, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   } else if (skin === 'gold') {
     ctx.fillStyle = '#fff6cf';
     ctx.beginPath(); ctx.arc((x1 + x2) / 2 + 2, (y1 + y2) / 2, 2.2, 0, Math.PI * 2); ctx.fill();
@@ -396,6 +407,23 @@ function head(ctx, skin, C, x, y, time, ghost, tilt) {
       ctx.fillStyle = '#9aa0aa'; ctx.beginPath(); ctx.arc(x + 9, y + 0, 1.4, 0, Math.PI * 2); ctx.arc(x + 9, y + 4, 1.4, 0, Math.PI * 2); ctx.fill();
       break;
     }
+    case 'demon': {
+      // 赤い顔・黒いとがった髪・黒い角・光る黄色い目
+      ctx.fillStyle = C.skin; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.hair; ctx.beginPath(); ctx.arc(x - 1, y - 3, 8.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x - 9, y - 3); ctx.lineTo(x - 13, y - 1); ctx.lineTo(x - 8, y + 1); ctx.fill();
+      ctx.fillStyle = '#1a1014';
+      ctx.beginPath(); ctx.moveTo(x - 5, y - 9); ctx.quadraticCurveTo(x - 9, y - 16, x - 4, y - 19); ctx.lineTo(x - 2, y - 10); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + 3, y - 10); ctx.quadraticCurveTo(x + 4, y - 17, x + 9, y - 19); ctx.lineTo(x + 7, y - 8); ctx.fill();
+      ctx.save(); ctx.shadowColor = '#ffe040'; ctx.shadowBlur = 6; ctx.fillStyle = '#ffe85a';
+      ctx.beginPath(); ctx.moveTo(x + 1.5, y - 2); ctx.lineTo(x + 6, y - 3); ctx.lineTo(x + 5, y - 0.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      // にやり（牙つき）
+      ctx.strokeStyle = '#4a0a10'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x + 2, y + 3.5); ctx.quadraticCurveTo(x + 5, y + 5.5, x + 8, y + 3); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x + 4.5, y + 4.4); ctx.lineTo(x + 5.3, y + 6.5); ctx.lineTo(x + 6, y + 4.4); ctx.fill();
+      break;
+    }
     case 'gold': {
       ctx.fillStyle = C.skin; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = C.hair; ctx.beginPath(); ctx.arc(x - 1, y - 3, 8.5, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
@@ -430,6 +458,25 @@ function ropeLine(ctx, x1, y1, x2, y2) {
     const t = (i + 0.5) / n, x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
     ctx.beginPath(); ctx.moveTo(x - 1, y - 1.2); ctx.lineTo(x + 1, y + 1.2); ctx.stroke();
   }
+}
+
+// 悪魔のコウモリの羽（パタパタ）と、先のとがったしっぽ
+function demonWings(ctx, x, y, time, air) {
+  const f = Math.sin(time * (air ? 22 : 12)) * (air ? 7 : 4);
+  ctx.fillStyle = '#2a0e30';
+  ctx.beginPath(); ctx.moveTo(x, y);
+  ctx.lineTo(x - 8, y - 12 - f); ctx.lineTo(x - 20, y - 10 - f);
+  ctx.lineTo(x - 16, y - 4 - f * 0.5); ctx.lineTo(x - 19, y + 1 - f * 0.3); ctx.lineTo(x - 12, y + 1); ctx.lineTo(x - 10, y + 6);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#5a1a60'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 20, y - 10 - f); ctx.moveTo(x, y); ctx.lineTo(x - 19, y + 1 - f * 0.3); ctx.stroke();
+}
+function demonTail(ctx, x, y, time) {
+  const w = Math.sin(time * 8) * 4;
+  ctx.strokeStyle = '#b02030'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - 12, y + 6 + w, x - 20, y - 2 + w); ctx.stroke();
+  ctx.fillStyle = '#b02030';
+  ctx.beginPath(); ctx.moveTo(x - 20, y - 6 + w); ctx.lineTo(x - 26, y - 1 + w); ctx.lineTo(x - 19, y + 2 + w); ctx.closePath(); ctx.fill();
 }
 
 // 忍者のマフラー（後ろに長くなびく）
@@ -544,6 +591,9 @@ export function skinTrail(id, st, dt, speed, emit) {
     case 'oven':
       // 湯気
       if (Math.random() < dt * 6) emit({ x: st.cx - 2, y: st.y - 64, vx: -30, vy: -40, life: 0.8, r: 2, color: '245,245,250', g: -20, grow: 2 });
+      break;
+    case 'demon':
+      if (Math.random() < dt * 10) emit({ x: back + Math.random() * 8, y: st.y - 10 - Math.random() * 40, vx: -50, vy: -30 - Math.random() * 30, life: 0.6, r: 1.4, color: '255,80,40', g: -40 });
       break;
     case 'gold':
       if (Math.random() < dt * 16) emit({ x: back + Math.random() * 16, y: st.y - Math.random() * 56, vx: -40, vy: -20, life: 0.7, r: 1.5, color: '255,230,120', g: 40, sparkle: true });

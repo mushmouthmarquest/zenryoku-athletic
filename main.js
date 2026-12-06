@@ -2,6 +2,7 @@
 import { settings } from './settings.js';
 import { SKINS, skinById, drawRunnerSkin, skinTrail, quietFeet } from './skins.js';
 import { MEDALS } from './medals.js';
+import { STAGES } from './stages.js';
 
 // ================= 画面の大きさ =================
 // ゲームの中の「高さ」はいつも 360。画面に合わせて拡大する。
@@ -48,6 +49,15 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // 保存（使えない環境でも止まらないように）
 function loadBest() { try { return Number(localStorage.getItem('run.best')) || 0; } catch { return 0; } }
 function saveBest(v) { try { localStorage.setItem('run.best', String(v)); } catch { /* 保存できなくても遊べる */ } }
+// 魔界のハイスコアと、魔界で遊んだ回数（settings.demonPlays 回で悪魔のスキン）
+let bestMakai = 0, makaiPlays = 0;
+try {
+  bestMakai = Number(localStorage.getItem('run.bestMakai')) || 0;
+  makaiPlays = Number(localStorage.getItem('run.makaiPlays')) || 0;
+} catch { /* 読めなくても遊べる */ }
+const saveMakai = () => {
+  try { localStorage.setItem('run.bestMakai', String(bestMakai)); localStorage.setItem('run.makaiPlays', String(makaiPlays)); } catch { /* 保存できなくても遊べる */ }
+};
 // 貯めた星と持ち物（死んでも消えない）
 function loadWallet() { try { return Number(localStorage.getItem('run.stars')) || 0; } catch { return 0; } }
 function loadBag() {
@@ -187,6 +197,10 @@ const sfx = {
   bubble: () => { tone('sine', 320, 1000, 0.08, 0.13); },
   puffUp: () => { tone('triangle', 180, 620, 0.35, 0.12); },
   gadget: () => { [880, 1320, 1760].forEach((f, i) => setTimeout(() => tone('square', f, f, 0.06, 0.06), i * 60)); setTimeout(() => tone('sine', 2200, 2200, 0.15, 0.08), 200); },
+  // 魔界：低い鐘と、うなる風
+  makai: () => { tone('sawtooth', 110, 55, 1.2, 0.08); tone('sine', 82, 80, 1.4, 0.12); setTimeout(() => noise(1.0, 0.06, 400), 100); },
+  // 現世：明るい鳥のさえずり
+  morning: () => { [2200, 2600, 2400, 3000].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.15, 0.08, 0.06), i * 90)); },
   chest: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.14, 0.13), i * 70)); },
   shark: () => { tone('sawtooth', 110, 104, 0.35, 0.07); setTimeout(() => tone('sawtooth', 117, 110, 0.35, 0.07), 380); },
   hero: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('square', f, f, i === 6 ? 0.5 : 0.13, 0.07), i * 110)); },
@@ -207,6 +221,7 @@ const jumpSounds = {
   beep: (second) => { tone('square', second ? 1320 : 990, second ? 1320 : 990, 0.06, 0.05); setTimeout(() => tone('square', second ? 1760 : 1320, second ? 1760 : 1320, 0.06, 0.05), 60); },
   channel: (second) => { noise(0.1, 0.12, 3000, 'highpass'); tone('square', second ? 600 : 400, second ? 600 : 400, 0.04, 0.04); },
   ding: (second) => { tone('sine', second ? 2349 : 1760, second ? 2349 : 1760, 0.4, 0.1); tone('sine', second ? 4698 : 3520, second ? 4698 : 3520, 0.25, 0.03); },
+  demon: (second) => { tone('sawtooth', second ? 140 : 90, second ? 70 : 45, 0.25, 0.08); noise(0.15, 0.1, 700); },
   chime: (second) => { tone('triangle', second ? 1568 : 1319, second ? 1568 : 1319, 0.18, 0.12); setTimeout(() => tone('triangle', 2093, 2093, 0.2, 0.08), 60); },
 };
 function jumpSound(second) { (jumpSounds[skinById(wardrobe.wear).jump] || jumpSounds.normal)(second); }
@@ -224,20 +239,14 @@ const stars = Array.from({ length: 140 }, () => ({ x: srand(), y: srand() * 0.75
 const clouds = Array.from({ length: 9 }, () => ({ x: srand() * 2400, y: 30 + srand() * 110, s: 0.6 + srand() * 0.9 }));
 const trees = Array.from({ length: 40 }, (_, i) => ({ x: i * 60 + srand() * 40, h: 34 + srand() * 36, w: 18 + srand() * 10 }));
 
-// 夕方 → 夜 の色（t：0 = 夕方、1 = 夜）
-const PAL = {
-  skyTop: ['#3a2a78', '#050a24'],
-  skyMid: ['#ff7a59', '#16204d'],
-  skyLow: ['#ffc88a', '#2e3672'],
-  far: ['#9a5c8f', '#1d2350'],
-  mid: ['#6b3f73', '#151a3d'],
-  trees: ['#3d2450', '#0d1130'],
-  grass: ['#6cc24a', '#2f6b45'],
-  grassDark: ['#4c9a35', '#214d33'],
-  dirt: ['#8a5a3b', '#3b2b2e'],
-  dirtDark: ['#6e432a', '#2a1f24'],
-};
-const col = (k, t) => mix(PAL[k][0], PAL[k][1], t);
+// 夕方 → 夜 の色（t：0 = 夕方、1 = 夜）。色はステージごと（stages.js）
+const stage = () => STAGES[G.stage] || STAGES.normal;
+// 色が 3 つの時は 朝(0) → 夕方(0.5) → 夜(1)、2 つの時は 夕方(0) → 夜(1)
+function col(k, t) {
+  const c = stage().pal[k];
+  if (c.length === 3) return t < 0.5 ? mix(c[0], c[1], t * 2) : mix(c[1], c[2], (t - 0.5) * 2);
+  return mix(c[0], c[1], t);
+}
 
 function drawBackground(scroll, night, time) {
   // 空
@@ -260,16 +269,27 @@ function drawBackground(scroll, night, time) {
     }
   }
 
-  // 夕日（夜になると沈む）と月
-  const sunY = 120 + night * 200;
+  // 太陽（朝はまぶしく光の筋を出し、速くなるにつれて夕日になって沈む）と月
+  const morning = clamp(1 - night * 2, 0, 1); // 朝らしさ（1 = すごい朝 → 0 = 夕方）
+  const sunY = 120 + night * 200 - morning * 30;
   const sunX = W * 0.72;
-  const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 140);
-  glow.addColorStop(0, `rgba(255,230,160,${0.75 * (1 - night)})`);
-  glow.addColorStop(1, 'rgba(255,160,90,0)');
+  if (morning > 0) {
+    // 光の筋（ゆっくり回る）
+    ctx.save(); ctx.translate(sunX, sunY); ctx.rotate(time * 0.05);
+    ctx.fillStyle = `rgba(255,250,210,${0.22 * morning})`;
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-14, -W); ctx.lineTo(14, -W); ctx.fill();
+    }
+    ctx.restore();
+  }
+  const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 140 + morning * 60);
+  glow.addColorStop(0, `rgba(255,${Math.round(230 + morning * 25)},${Math.round(160 + morning * 80)},${0.75 * (1 - night) + morning * 0.2})`);
+  glow.addColorStop(1, 'rgba(255,200,120,0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(sunX - 150, sunY - 150, 300, 300);
-  ctx.fillStyle = `rgba(255,236,180,${1 - night * 0.8})`;
-  ctx.beginPath(); ctx.arc(sunX, sunY, 30, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(sunX - 210, sunY - 210, 420, 420);
+  ctx.fillStyle = `rgba(255,${Math.round(236 + morning * 19)},${Math.round(180 + morning * 60)},${1 - night * 0.8})`;
+  ctx.beginPath(); ctx.arc(sunX, sunY, 30 + morning * 6, 0, Math.PI * 2); ctx.fill();
   if (night > 0.4) {
     const a = clamp((night - 0.4) * 2, 0, 1);
     const mx = W * 0.5, my = 55 - offsetY * 0.5; // スコアと重ならない真ん中あたり
@@ -288,11 +308,36 @@ function drawBackground(scroll, night, time) {
     const span = 2400;
     const cx = ((c.x - scroll * 0.06) % span + span) % span - 200;
     if (cx > W + 200) continue;
-    ctx.fillStyle = `rgba(255,${Math.round(220 - night * 80)},${Math.round(210 - night * 40)},${0.55 - night * 0.35})`;
+    // 朝は真っ白な雲、夕方はピンク、夜はうす暗く
+    const cm = clamp(1 - night * 2, 0, 1);
+    ctx.fillStyle = `rgba(255,${Math.round(220 - night * 80 + cm * 35)},${Math.round(210 - night * 40 + cm * 45)},${0.55 - night * 0.35 + cm * 0.35})`;
     for (let i = 0; i < 4; i++) {
       ctx.beginPath();
       ctx.ellipse(cx + i * 26 * c.s, c.y + Math.sin(i * 1.7) * 6 * c.s, 30 * c.s, 14 * c.s, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  // 朝だけ：鳥の群れ（V の字）と、キラキラする朝の光の粒
+  const morningA = clamp(1 - night * 2.5, 0, 1);
+  if (morningA > 0) {
+    ctx.strokeStyle = `rgba(40,50,80,${0.7 * morningA})`; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    for (let f = 0; f < 2; f++) {
+      const span = W + 600;
+      const fx = ((time * (40 + f * 15) + f * 500) % span) - 200;   // 左から右へ横切る
+      const fy = 70 + f * 40 + Math.sin(time * 0.6 + f) * 8;
+      for (let i = 0; i < 5; i++) {
+        const row = Math.ceil(i / 2), side = i % 2 ? -1 : 1;
+        const bx = fx - row * 16, by = fy + side * row * 9;
+        const wing = Math.sin(time * 10 + i) * 3;
+        ctx.beginPath(); ctx.moveTo(bx - 6, by - 2 - wing); ctx.quadraticCurveTo(bx - 3, by - 4, bx, by); ctx.quadraticCurveTo(bx + 3, by - 4, bx + 6, by - 2 - wing); ctx.stroke();
+      }
+    }
+    for (const s of stars.slice(0, 30)) {
+      const a = morningA * (0.3 + 0.3 * Math.sin(time * 3 + s.tw));
+      ctx.fillStyle = `rgba(255,255,220,${a})`;
+      const sx = ((s.x * W * 1.3 - scroll * 0.03) % (W * 1.3) + W * 1.3) % (W * 1.3);
+      ctx.beginPath(); ctx.arc(sx, 40 + s.y * 180, s.r * 1.3, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -301,7 +346,8 @@ function drawBackground(scroll, night, time) {
   // 山のかすみ
   const haze = ctx.createLinearGradient(0, 170, 0, GROUND);
   haze.addColorStop(0, 'rgba(255,170,140,0)');
-  haze.addColorStop(1, `rgba(${Math.round(255 - night * 200)},${Math.round(170 - night * 120)},${Math.round(160 - night * 60)},0.35)`);
+  const hm = clamp(1 - night * 2, 0, 1); // 朝は白っぽいもや
+  haze.addColorStop(1, `rgba(${Math.round(255 - night * 200)},${Math.round(170 - night * 120 + hm * 70)},${Math.round(160 - night * 60 + hm * 80)},0.35)`);
   ctx.fillStyle = haze; ctx.fillRect(0, 170, W, GROUND - 170);
   // 近くの山
   drawRidge(midRidge, scroll * 0.25, 232, col('mid', night));
@@ -365,8 +411,9 @@ function drawGround(scroll, night, pits) {
       ctx.beginPath(); ctx.moveTo(k, GROUND + 9); ctx.lineTo(k + 3, GROUND + 14); ctx.lineTo(k + 6, GROUND + 9); ctx.fill();
     }
   }
-  // 穴の中
+  // 穴の中（魔界は溶岩）
   for (const p of pits) {
+    if (p.makai) { drawLava(p); continue; }
     const g = ctx.createLinearGradient(0, GROUND, 0, H);
     g.addColorStop(0, '#1a0f16'); g.addColorStop(1, '#000');
     ctx.fillStyle = g;
@@ -444,8 +491,228 @@ function makeObstacle(x, speed, score) {
   }
 }
 
+// ================= 魔界 =================
+// 当たり判定と動きは今ある種類を使い回して、見た目だけ魔界にする（o.makai）
+// 骨のハードル＝hurdle／溶岩の穴＝pit／トゲの壁＝wall／地獄の門＝board／転がるドクロ・火の玉＝log／コウモリ＝drone
+function makeMakaiObstacle(x, speed, score) {
+  const pool = ['bones', 'bones', 'lava'];
+  if (score > 60) pool.push('gate', 'gate');
+  if (score > 150) pool.push('spikes');
+  if (score > 250) pool.push('skull', 'skull');
+  if (score > 350) pool.push('bat', 'bat');
+  if (score > 450) pool.push('fireball', 'fireball');
+  const look = pool[Math.floor(Math.random() * pool.length)];
+  let o;
+  switch (look) {
+    case 'bones': o = { kind: 'hurdle', x, w: 26 }; break;
+    case 'lava': o = { kind: 'pit', x, w: clamp(speed * 0.24, 60, 170) }; break;
+    case 'gate': o = { kind: 'board', x, w: 44 }; break;
+    case 'spikes': o = { kind: 'wall', x, w: 34, h: 92 + Math.random() * 12 }; break;
+    case 'skull': case 'fireball': {
+      // 走る人に向かって転がって・飛んでくる。来るのが早いぶん、最初は奥に置く
+      const roll = look === 'fireball' ? 170 : 110;
+      o = { kind: 'log', x: x + roll * Math.max(0, x - PX) / speed, w: 34, roll, ang: 0, fire: look === 'fireball' };
+      break;
+    }
+    case 'bat': o = { kind: 'drone', x, w: 40, high: Math.random() < 0.5, ph: Math.random() * 6, heard: false }; break;
+  }
+  o.makai = true; o.look = look;
+  return o;
+}
+
+// 溶岩の穴（ぼこぼこ光る）
+function drawLava(p) {
+  const g = ctx.createLinearGradient(0, GROUND, 0, H);
+  g.addColorStop(0, '#ffb020'); g.addColorStop(0.25, '#ff4a10'); g.addColorStop(1, '#5a0800');
+  ctx.fillStyle = g;
+  ctx.fillRect(p.x, GROUND + 8, p.w, H - GROUND);
+  // 光
+  const glow = ctx.createLinearGradient(0, GROUND - 40, 0, GROUND + 10);
+  glow.addColorStop(0, 'rgba(255,90,20,0)'); glow.addColorStop(1, 'rgba(255,120,30,.45)');
+  ctx.fillStyle = glow; ctx.fillRect(p.x - 10, GROUND - 40, p.w + 20, 50);
+  // 泡
+  ctx.fillStyle = 'rgba(255,230,140,.85)';
+  for (let i = 0; i < Math.floor(p.w / 22); i++) {
+    const t = (G.time * 0.8 + i * 0.37) % 1;
+    const bx = p.x + 10 + ((i * 37) % Math.max(1, p.w - 20));
+    ctx.beginPath(); ctx.arc(bx, GROUND + 14 - t * 6, 2 + t * 3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawMakaiObstacle(o, night) {
+  const bone = mix('#efe6d2', '#a89f90', night * 0.6), boneDark = mix('#b8ab90', '#6a6258', night * 0.6);
+  switch (o.look) {
+    case 'bones': {
+      // 骨の柱 2 本と、あばら骨のバー
+      ctx.fillStyle = bone;
+      ctx.fillRect(o.x + 2, GROUND - 40, 5, 40); ctx.fillRect(o.x + o.w - 7, GROUND - 40, 5, 40);
+      for (const bx of [o.x + 4.5, o.x + o.w - 4.5]) {
+        ctx.beginPath(); ctx.arc(bx - 2, GROUND - 41, 3, 0, Math.PI * 2); ctx.arc(bx + 2, GROUND - 41, 3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillRect(o.x, GROUND - 40, o.w, 6);
+      ctx.fillStyle = boneDark;
+      for (let i = 0; i < 4; i++) ctx.fillRect(o.x + 3 + i * 6, GROUND - 34, 2, 6);
+      break;
+    }
+    case 'gate': {
+      // 地獄の門：上から下りてくる黒い門と牙
+      ctx.strokeStyle = mix('#5a4a50', '#2a2026', night); ctx.lineWidth = 3;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.moveTo(o.x + 8, -offsetY); ctx.lineTo(o.x + 8, GROUND - 230);
+      ctx.moveTo(o.x + o.w - 8, -offsetY); ctx.lineTo(o.x + o.w - 8, GROUND - 230); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = mix('#2a1418', '#160a0c', night);
+      ctx.fillRect(o.x, GROUND - 230, o.w, BOARD_BOTTOM - 10 - (GROUND - 230));
+      ctx.fillStyle = mix('#4a2028', '#2a1014', night);
+      for (let y = GROUND - 220; y < BOARD_BOTTOM - 14; y += 24) ctx.fillRect(o.x + 4, y, o.w - 8, 4);
+      // 赤い目
+      ctx.save(); ctx.shadowColor = '#ff2020'; ctx.shadowBlur = 8; ctx.fillStyle = '#ff3030';
+      ctx.beginPath(); ctx.arc(o.x + o.w / 2 - 7, BOARD_BOTTOM - 40, 3, 0, Math.PI * 2); ctx.arc(o.x + o.w / 2 + 7, BOARD_BOTTOM - 40, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // 牙（下のはし）
+      ctx.fillStyle = bone;
+      for (let i = 0; i < o.w; i += 11) {
+        ctx.beginPath(); ctx.moveTo(o.x + i, BOARD_BOTTOM - 10); ctx.lineTo(o.x + i + 5.5, BOARD_BOTTOM); ctx.lineTo(o.x + i + 11, BOARD_BOTTOM - 10); ctx.fill();
+      }
+      break;
+    }
+    case 'spikes': {
+      // トゲの壁（黒い岩に赤く光るトゲ）
+      ctx.fillStyle = mix('#3a2a30', '#1e1418', night);
+      ctx.fillRect(o.x, GROUND - o.h, o.w, o.h);
+      ctx.fillStyle = mix('#c02020', '#801010', night);
+      for (let y = GROUND - o.h + 8; y < GROUND - 4; y += 16) {
+        ctx.beginPath(); ctx.moveTo(o.x + o.w, y); ctx.lineTo(o.x + o.w + 9, y + 5); ctx.lineTo(o.x + o.w, y + 10); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(o.x, y + 4); ctx.lineTo(o.x - 9, y + 9); ctx.lineTo(o.x, y + 14); ctx.fill();
+      }
+      // てっぺんのトゲ
+      for (let i = 0; i < o.w; i += 9) {
+        ctx.beginPath(); ctx.moveTo(o.x + i, GROUND - o.h); ctx.lineTo(o.x + i + 4.5, GROUND - o.h - 9); ctx.lineTo(o.x + i + 9, GROUND - o.h); ctx.fill();
+      }
+      break;
+    }
+    case 'skull': {
+      // 転がるドクロ
+      const cx = o.x + 17, cy = GROUND - 16;
+      ctx.fillStyle = 'rgba(0,0,0,.3)';
+      ctx.beginPath(); ctx.ellipse(cx, GROUND + 2, 16, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(o.ang);
+      ctx.fillStyle = bone; ctx.beginPath(); ctx.arc(0, -2, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(-8, 8, 16, 7);
+      ctx.fillStyle = '#1a0a0e';
+      ctx.beginPath(); ctx.arc(-6, -3, 4.5, 0, Math.PI * 2); ctx.arc(6, -3, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(-2.5, 6); ctx.lineTo(2.5, 6); ctx.fill();
+      for (let i = -6; i <= 6; i += 4) ctx.fillRect(i - 0.6, 9, 1.2, 6);
+      ctx.restore();
+      break;
+    }
+    case 'fireball': {
+      // 火の玉（後ろに炎の尾）
+      const cx = o.x + 17, cy = GROUND - 15;
+      for (let i = 4; i >= 1; i--) {
+        ctx.fillStyle = `rgba(255,${80 + i * 30},20,${0.18 * (5 - i)})`;
+        ctx.beginPath(); ctx.arc(cx + i * 9, cy + Math.sin(G.time * 20 + i) * 2, 13 - i * 2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.save(); ctx.shadowColor = '#ff6a10'; ctx.shadowBlur = 16;
+      const g = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, 15);
+      g.addColorStop(0, '#fff6c0'); g.addColorStop(0.4, '#ffb020'); g.addColorStop(1, '#e02a08');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#3a0800';
+      ctx.fillRect(cx - 7, cy - 4, 3, 3); ctx.fillRect(cx - 1, cy - 4, 3, 3); // 怒った目
+      break;
+    }
+    case 'bat': {
+      // コウモリ：赤い目＝高い（くぐる）、黄色い目＝低い（跳ぶ）
+      const cx = o.x + o.w / 2, cy = droneY(o);
+      ctx.fillStyle = `rgba(0,0,0,${o.high ? 0.12 : 0.22})`;
+      ctx.beginPath(); ctx.ellipse(cx, GROUND + 2, 14, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+      const f = Math.sin(G.time * 22) * 7;
+      ctx.fillStyle = mix('#3a1a40', '#1a0a20', night);
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(cx, cy - 2);
+        ctx.lineTo(cx + side * 10, cy - 8 - f); ctx.lineTo(cx + side * 20, cy - 4 - f * 0.6);
+        ctx.lineTo(cx + side * 15, cy + 1); ctx.lineTo(cx + side * 10, cy - 1); ctx.lineTo(cx + side * 5, cy + 3);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.beginPath(); ctx.ellipse(cx, cy, 7, 8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx - 5, cy - 6); ctx.lineTo(cx - 4, cy - 12); ctx.lineTo(cx - 1, cy - 7);
+      ctx.moveTo(cx + 5, cy - 6); ctx.lineTo(cx + 4, cy - 12); ctx.lineTo(cx + 1, cy - 7); ctx.fill();
+      ctx.save(); ctx.shadowColor = o.high ? '#ff3b3b' : '#ffd23f'; ctx.shadowBlur = 8;
+      ctx.fillStyle = o.high ? '#ff4646' : '#ffd73c';
+      ctx.fillRect(cx - 4, cy - 3, 2.5, 2.5); ctx.fillRect(cx + 1.5, cy - 3, 2.5, 2.5);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.beginPath();
+      if (o.high) { ctx.moveTo(cx, cy + 18); ctx.lineTo(cx - 5, cy + 12); ctx.lineTo(cx + 5, cy + 12); }
+      else { ctx.moveTo(cx, cy - 22); ctx.lineTo(cx - 5, cy - 16); ctx.lineTo(cx + 5, cy - 16); }
+      ctx.fill();
+      break;
+    }
+  }
+}
+
+// 魔界の背景：赤黒い空・赤い月・トゲの山・枯れ木・舞い上がる火の粉
+const embers = Array.from({ length: 40 }, () => ({ x: srand(), y: srand(), v: 0.04 + srand() * 0.08, r: 0.8 + srand() * 1.6, ph: srand() * 6 }));
+function drawMakaiBackground(scroll, night, time) {
+  const sky = ctx.createLinearGradient(0, -offsetY, 0, GROUND);
+  sky.addColorStop(0, col('skyTop', night));
+  sky.addColorStop(0.55, col('skyMid', night));
+  sky.addColorStop(1, col('skyLow', night));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, -offsetY, W, viewH);
+  // 赤い月
+  const mx = W * 0.7, my = 80 - offsetY * 0.4;
+  const mg = ctx.createRadialGradient(mx, my, 10, mx, my, 110);
+  mg.addColorStop(0, 'rgba(255,60,40,.55)'); mg.addColorStop(1, 'rgba(255,40,30,0)');
+  ctx.fillStyle = mg; ctx.fillRect(mx - 120, my - 120, 240, 240);
+  ctx.fillStyle = '#ff5a3a'; ctx.beginPath(); ctx.arc(mx, my, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(160,20,20,.45)';
+  ctx.beginPath(); ctx.arc(mx - 10, my - 6, 7, 0, Math.PI * 2); ctx.arc(mx + 12, my + 8, 5, 0, Math.PI * 2); ctx.arc(mx + 4, my - 14, 4, 0, Math.PI * 2); ctx.fill();
+  // 遠くのトゲの山（とがった形）
+  ctx.fillStyle = col('far', night);
+  ctx.beginPath(); ctx.moveTo(0, GROUND);
+  const fs = scroll * 0.12;
+  for (let x = -((fs) % 70) - 70; x <= W + 70; x += 70) {
+    const k = Math.floor((x + fs) / 70);
+    const h = 70 + ((k * 53) % 60);
+    ctx.lineTo(x, 210); ctx.lineTo(x + 35, 210 - h); ctx.lineTo(x + 70, 210);
+  }
+  ctx.lineTo(W, GROUND); ctx.closePath(); ctx.fill();
+  // 溶岩のかすみ
+  const haze = ctx.createLinearGradient(0, 170, 0, GROUND);
+  haze.addColorStop(0, 'rgba(255,60,20,0)'); haze.addColorStop(1, `rgba(255,70,20,${0.35 - night * 0.1})`);
+  ctx.fillStyle = haze; ctx.fillRect(0, 170, W, GROUND - 170);
+  drawRidge(midRidge, scroll * 0.25, 232, col('mid', night));
+  // 枯れ木
+  ctx.strokeStyle = col('trees', night); ctx.lineCap = 'round';
+  const tspan = 2400, ts = scroll * 0.5;
+  for (const t of trees) {
+    const x = ((t.x - ts) % tspan + tspan) % tspan - 40;
+    if (x > W + 40 || t.h < 50) continue;
+    const base = GROUND - 4, top = base - t.h;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x + 2, top); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 1, top + t.h * 0.35); ctx.lineTo(x - 12, top + t.h * 0.15);
+    ctx.moveTo(x + 2, top + t.h * 0.2); ctx.lineTo(x + 14, top);
+    ctx.moveTo(x - 8, top + t.h * 0.22); ctx.lineTo(x - 10, top + t.h * 0.05);
+    ctx.stroke();
+  }
+  ctx.fillStyle = col('trees', night); ctx.fillRect(0, GROUND - 6, W, 6);
+  // 火の粉（下から舞い上がる）
+  for (const e of embers) {
+    const y = GROUND - ((e.y + time * e.v) % 1) * (GROUND + offsetY);
+    const x = ((e.x * W * 1.2 - scroll * 0.2 + Math.sin(time + e.ph) * 12) % (W * 1.2) + W * 1.2) % (W * 1.2);
+    ctx.fillStyle = `rgba(255,${120 + Math.round(Math.sin(time * 6 + e.ph) * 60)},40,${0.5 + 0.4 * Math.sin(time * 4 + e.ph)})`;
+    ctx.beginPath(); ctx.arc(x, y, e.r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
 function drawObstacle(o, night) {
   if (FOREST_KINDS.has(o.kind)) { drawForestObstacle(o, night); return; }
+  if (o.makai) { drawMakaiObstacle(o, night); return; }
   const wood = mix('#b07a45', '#4a3a35', night), woodDark = mix('#7a4e2a', '#2e2428', night);
   switch (o.kind) {
     case 'hurdle': {
@@ -806,7 +1073,7 @@ function stepForest(dt) {
   G.forestMix = clamp(G.forestMix + (showing ? dt : -dt), 0, 1); // 1 秒かけて切りかわる
   switch (G.forest) {
     case 'land':
-      if (G.score >= G.nextForest && G.rocketT <= 0 && G.sea === 'land') {
+      if (stage().forest && G.score >= G.nextForest && G.rocketT <= 0 && G.sea === 'land') {
         G.forest = 'warn';
         G.kmText = '🌲 森に入るぞ！'; G.kmT = 1.4;
         sfx.leaves();
@@ -1200,7 +1467,7 @@ function stepSea(dt) {
   const ahead = (m) => G.obs.some((o) => o.x + o.w > PX - m);
   switch (G.sea) {
     case 'land':
-      if (G.score >= G.nextSea && G.rocketT <= 0 && G.forest === 'land') {
+      if (stage().sea && G.score >= G.nextSea && G.rocketT <= 0 && G.forest === 'land') {
         G.sea = 'warn';
         G.kmText = '🌊 海だ！もぐるぞ！'; G.kmT = 1.4;
         sfx.waveWarn();
@@ -1353,7 +1620,7 @@ function placeHighStars(cx) {
 // ================= 落ちている電子機器 =================
 // 決めた点数を過ぎたら、次のすき間の真ん中に 1 個置く。置いたら true（そのすき間には星を並べない）
 function placeGadget(from, gap) {
-  if (G.score < G.nextGadget || gap < 90) return false;
+  if (!stage().gadgets || G.score < G.nextGadget || gap < 90) return false;
   const left = Object.keys(GADGETS).filter((k) => gadgets[k] < settings.gadgetGoal);
   let pool = left.length ? left : Object.keys(GADGETS); // 全部そろったら、おまけ
   if (pool.length > 1) pool = pool.filter((k) => k !== G.lastGadget); // 同じ種類が続かないように
@@ -1539,6 +1806,8 @@ function emit(d) { dust.push({ t: 0, ...d }); }
 // ================= ゲームの状態 =================
 const G = {
   state: 'title',  // title / run / dead
+  stage: 'normal', // 今のステージ（stages.js の名前）
+  home: 'normal',  // 今のホーム画面（normal＝現世 / makai＝魔界）。終わったらここに戻る
   speed: settings.startSpeed,
   dist: 0,
   bonus: 0,
@@ -1606,13 +1875,20 @@ function resetRun() {
   dust.length = 0;
 }
 
-function startRun() {
+function startRun(stageId = G.home) {
   audioStart();
+  G.stage = STAGES[stageId] ? stageId : 'normal';
   resetRun();
   G.state = 'run';
   titleEl.classList.add('hidden');
   counts.plays++; saveCounts();
   if (counts.plays >= 50) award('play50');
+  if (G.stage === 'makai') {
+    makaiPlays++; saveMakai();
+    G.kmText = '👹 魔界へようこそ…'; G.kmT = 1.6;
+    sfx.makai();
+    if (makaiPlays >= settings.demonPlays) unlockSecret('demon', '😈 悪魔が目覚めた…');
+  }
   // バリアを持っていたら、自動で着ける
   let used = 0;
   if (bag.shield > 0) { bag.shield--; G.shield = true; used++; }
@@ -1686,11 +1962,17 @@ function backToTitle() {
   G.state = 'title';
   hudEl.classList.add('hidden');
   G.last = G.score;
-  if (G.score > G.best) { G.best = G.score; saveBest(G.best); }
+  G.lastStage = G.stage;
+  if (G.stage === 'makai') {
+    // 魔界のハイスコアは別。ランキングには入れない
+    if (G.score > bestMakai) { bestMakai = G.score; saveMakai(); }
+  } else if (G.score > G.best) { G.best = G.score; saveBest(G.best); }
   G.titleLock = 0.6; // 死んだ直後のタップで、すぐ始まらないように
   G.lastRankId = null;
+  const ranked = stage().ranking;
+  G.stage = G.home; // タイトルに戻ったら、元のホーム画面（魔界から始めたら魔界）
   showTitle();
-  const place = rankPlace(G.score);
+  const place = ranked ? rankPlace(G.score) : 0;
   if (place) openRankIn(place, G.score);
 }
 
@@ -1900,7 +2182,7 @@ function step(dt) {
       G.spawnX += o.w + gap;
       continue;
     }
-    const o = makeObstacle(G.spawnX, G.speed, G.score);
+    const o = G.stage === 'makai' ? makeMakaiObstacle(G.spawnX, G.speed, G.score) : makeObstacle(G.spawnX, G.speed, G.score);
     G.obs.push(o);
     const gap = nextGap(G.speed, o);
     if (o.kind === 'tramp') placeHighStars(G.spawnX + o.w / 2);
@@ -2031,7 +2313,8 @@ function draw() {
     drawSea(G.scroll, night, G.time);
     for (const o of G.obs) if (o.x < W + 40) drawSeaObstacle(o, night);
   } else {
-    drawBackground(G.scroll, night, G.time);
+    if (G.stage === 'makai') drawMakaiBackground(G.scroll, night, G.time);
+    else drawBackground(G.scroll, night, G.time);
     if (G.forestMix > 0) drawForest(G.scroll, night, G.time, G.forestMix);
     const pits = G.obs.filter((o) => o.kind === 'pit');
     drawGround(G.scroll, night, pits);
@@ -2124,7 +2407,8 @@ function draw() {
     ctx.font = '700 12px "Hiragino Sans", sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,.8)';
     ctx.textBaseline = 'top';
-    ctx.fillText(`ハイスコア ${Math.max(G.best, G.score)}`, 18, 50 - offsetY + Math.min(offsetY, 30));
+    const best = G.stage === 'makai' ? bestMakai : G.best;
+    ctx.fillText(`${G.stage === 'makai' ? '魔界の' : ''}ハイスコア ${Math.max(best, G.score)}`, 18, 50 - offsetY + Math.min(offsetY, 30));
   }
 
   // 「○ キロ！」
@@ -2163,13 +2447,44 @@ function draw() {
 const titleEl = document.getElementById('title');
 document.getElementById('titleText').textContent = settings.title;
 document.getElementById('subText').textContent = settings.subtitle;
+
+// ================= ホーム画面（現世 / 魔界） =================
+const makaiBtn = document.getElementById('makaiBtn');
+const homeBtn = document.getElementById('homeBtn');
+function demonLeft() { return Math.max(0, settings.demonPlays - makaiPlays); }
+function updateHomeTexts() {
+  const owned = wardrobe.owned.includes('demon');
+  document.getElementById('makaiInfo').textContent = owned ? '😈' : `（悪魔まで あと ${demonLeft()} 回）`;
+  if (G.home === 'makai') {
+    document.getElementById('subText').textContent = owned
+      ? `悪魔たちの障害物をこえて、生きて帰れるか…（魔界で遊んだ回数 ${makaiPlays}）`
+      : `悪魔たちの障害物をこえて、生きて帰れるか…（悪魔まで あと ${demonLeft()} 回）`;
+  }
+}
+function setHome(home) {
+  G.home = home; G.stage = home; G.last = null;
+  const makai = home === 'makai';
+  titleEl.classList.toggle('makai', makai);
+  document.getElementById('titleText').textContent = makai ? '魔界アスレチック' : settings.title;
+  document.getElementById('subText').textContent = settings.subtitle; // 魔界の時は updateHomeTexts で書きかえる
+  rankBtn.classList.toggle('hidden', makai);   // ランキングは現世だけ
+  makaiBtn.classList.toggle('hidden', makai);
+  homeBtn.classList.toggle('hidden', !makai);
+  G.titleLock = 0.3;
+  showTitle();
+}
+guard(makaiBtn); guard(homeBtn);
+makaiBtn.addEventListener('click', () => { audioStart(); sfx.makai(); setHome('makai'); });
+homeBtn.addEventListener('click', () => { audioStart(); sfx.morning(); setHome('normal'); });
 document.getElementById('startText').textContent = settings.startText;
 document.getElementById('howText').textContent = settings.howTo;
 document.title = settings.title;
 function showTitle() {
   const got = G.last !== null && G.runStars > 0 ? `（★ ${G.runStars} 個ゲット）` : '';
   document.getElementById('lastScore').textContent = G.last === null ? '' : `今回 ${G.last}${got}`;
-  document.getElementById('bestScore').textContent = String(G.best);
+  document.getElementById('bestScore').textContent = String(G.home === 'makai' ? bestMakai : G.best);
+  document.getElementById('bestLabel').textContent = G.home === 'makai' ? '魔界のハイスコア' : 'ハイスコア';
+  updateHomeTexts();
   updateShopTexts();
   titleEl.classList.remove('hidden');
 }
@@ -2216,6 +2531,7 @@ function skinSection(title, cls) {
 const normalRow = skinSection('ノーマルスキン', 'normal');
 const specialRow = skinSection('✨ 特別スキン ✨', 'special');
 const gadgetRow = skinSection('🔌 電子機器スキン', 'gadget');
+const makaiRow = skinSection('👹 魔界', 'makai');
 for (const sk of SKINS) {
   const card = document.createElement('button');
   card.className = 'card skin';
@@ -2230,7 +2546,7 @@ for (const sk of SKINS) {
   card.addEventListener('click', () => pickSkin(sk, card));
   sk.card = card;
   previews.push({ cv, id: sk.id, seed: Math.random() * 10 });
-  (sk.group === 'gadget' ? gadgetRow : sk.secret ? specialRow : normalRow).appendChild(card);
+  (sk.group === 'gadget' ? gadgetRow : sk.group === 'makai' ? makaiRow : sk.secret ? specialRow : normalRow).appendChild(card);
 }
 
 // ひみつのスキンのヒント（お店で押した時 / カードの説明）
@@ -2241,6 +2557,10 @@ const SECRET_HINTS = {
     tap: () => `ステージに落ちている${g.name}を ${settings.gadgetGoal} 個集めると現れるよ（今 ${Math.min(gadgets[id], settings.gadgetGoal)} 個）`,
     card: () => `ステージに落ちている${g.name}を集めると…`,
   }])),
+  demon: {
+    tap: () => `魔界のスキン。魔界をあと ${demonLeft()} 回遊ぶと現れるよ（スタート画面の「👹 魔界」から行ける）`,
+    card: () => '魔界のスキン。魔界でたくさん遊ぶと…',
+  },
   athlete: { tap: () => 'ひみつのスキン。夜になるまでに、星をひとつも取りのがさずに走ると現れるよ', card: () => 'ひみつのスキン。夜になるまでに、星をひとつも取りのがさずに走ると…' },
 };
 
@@ -2345,14 +2665,15 @@ function updateShopTexts() {
     if (sk.secret) {
       // ひみつのスキン：現れるまでは名前も説明も「？？？」
       // 電子機器スキンは、名前と集めた数を見せる（集める楽しみ）
-      const gadget = GADGETS[sk.id];
-      sk.card.querySelector('.name').textContent = owned || gadget ? sk.name : '？？？';
+      const gadget = GADGETS[sk.id], demon = sk.id === 'demon';
+      sk.card.querySelector('.name').textContent = owned || gadget || demon ? sk.name : '？？？';
       const hint = SECRET_HINTS[sk.id].card();
       sk.card.querySelector('.text').textContent = owned ? sk.text : hint;
       sk.card.classList.toggle('cant', false);
       sk.card.classList.toggle('wearing', wardrobe.wear === sk.id);
       sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える')
-        : gadget ? `${gadget.icon} ${Math.min(gadgets[sk.id], settings.gadgetGoal)}/${settings.gadgetGoal}` : '🔒 ひみつ';
+        : gadget ? `${gadget.icon} ${Math.min(gadgets[sk.id], settings.gadgetGoal)}/${settings.gadgetGoal}`
+        : demon ? `👹 ${Math.min(makaiPlays, settings.demonPlays)}/${settings.demonPlays}` : '🔒 ひみつ';
       sk.card.querySelector('.have').textContent = owned ? '持っている' : '';
       continue;
     }

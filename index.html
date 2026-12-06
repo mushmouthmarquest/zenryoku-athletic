@@ -35,6 +35,16 @@
     #cards.hidden, #skinCards.hidden { display: none; }
     #title .medalBtn { background: linear-gradient(#ffb347, #e0731c); box-shadow: 0 4px 0 #8a3f00, 0 8px 16px rgba(0,0,0,.35); }
     #title .medalBtn span { font-size: .75em; opacity: .9; }
+    #title .rankBtn.makaiBtn { background: linear-gradient(#8a1020, #3a0610); box-shadow: 0 4px 0 #1a0206, 0 0 18px rgba(255,40,40,.45); text-shadow: 0 0 8px #ff3030; }
+    #title .makaiBtn span, #title .homeBtn span { font-size: .7em; opacity: .9; }
+    #title .rankBtn.homeBtn { background: linear-gradient(#ffe98a, #ff9f43); color: #5a2a00; box-shadow: 0 4px 0 #b86e00, 0 0 18px rgba(255,220,120,.6); }
+    #title .rankBtn.hidden { display: none; }
+    /* 魔界のホーム画面 */
+    #title.makai { background: rgba(40, 0, 10, .5); }
+    #title.makai h1 { color: #ff4a3a; text-shadow: 0 4px 0 #3a0008, 0 0 24px rgba(255,40,20,.8); }
+    #title.makai .sub { color: #ffb0a0; }
+    #title.makai .scores b { color: #ff7a5a; }
+    #title.makai .start { color: #ffd0c0; text-shadow: 0 0 10px #ff2020; }
     #title .wear { display: flex; align-items: center; gap: 6px; font-size: clamp(12px, 2.2vw, 15px); color: #fde7d9; }
     #wearPreview { width: 64px; height: 48px; }
     .tabs { display: flex; gap: 8px; }
@@ -53,6 +63,8 @@
     .skinSection.special h3 { color: #ffe066; }
     .skinSection.gadget { border: 2px solid #78dcff; background: rgba(120, 220, 255, .08); box-shadow: 0 0 16px rgba(120, 220, 255, .25); }
     .skinSection.gadget h3 { color: #9be6ff; }
+    .skinSection.makai { border: 2px solid #ff3a3a; background: rgba(120, 10, 20, .25); box-shadow: 0 0 16px rgba(255, 40, 40, .35); }
+    .skinSection.makai h3 { color: #ff7a6a; text-shadow: 0 0 8px #ff2020; }
     .skinRow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
     .card.skin { width: clamp(108px, 14.5vw, 150px); padding: 6px 6px 8px; }
     .card.skin .name { font-size: clamp(13px, 2vw, 16px); }
@@ -167,6 +179,10 @@
       border-radius: 999px; min-width: 22px; height: 22px; line-height: 22px;
     }
     .itemBtn.off { display: none; }
+    #itemBar {
+      position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom));
+      display: flex; flex-direction: row-reverse; gap: 12px; z-index: 3;
+    }
     /* スマホの横向きなど、背の低い画面ではお店をつめる */
     @media (max-height: 480px) {
       #shop { gap: 6px; padding: 6px; }
@@ -213,12 +229,14 @@
     <div class="sub" id="subText"></div>
     <div class="scores">
       <span id="lastScore"></span>
-      <span>ハイスコア <b id="bestScore">0</b></span>
+      <span><span id="bestLabel">ハイスコア</span> <b id="bestScore">0</b></span>
     </div>
     <div class="btnRow">
       <button class="shopBtn" id="shopBtn">🛒 お店（★ <span id="titleStars">0</span>）</button>
       <button class="rankBtn" id="rankBtn">🏆 ランキング</button>
       <button class="rankBtn medalBtn" id="medalBtn">🏅 メダル <span id="medalCount"></span></button>
+      <button class="rankBtn makaiBtn" id="makaiBtn">👹 魔界 <span id="makaiInfo"></span></button>
+      <button class="rankBtn homeBtn hidden" id="homeBtn">🌅 現世へ戻る</button>
     </div>
     <div class="wear"><canvas id="wearPreview" width="96" height="72"></canvas><span>着ている服：<b id="wearName"></b></span></div>
     <div class="bag" id="bagText"></div>
@@ -257,9 +275,12 @@
   <canvas id="fx"></canvas>
   <div id="hud" class="hidden">
     <div id="hudStars">★ 0</div>
-    <button class="itemBtn off" id="btnRocket">🚀<span>0</span></button>
-    <button class="itemBtn off" id="btnMagnet">🧲<span>0</span></button>
-    <button class="itemBtn off" id="btnSlow">⏱️<span>0</span></button>
+    <!-- アイテムのボタン：右手の親指で押しやすい、右下の地面の所に横に並べる -->
+    <div id="itemBar">
+      <button class="itemBtn off" id="btnRocket">🚀<span>0</span></button>
+      <button class="itemBtn off" id="btnMagnet">🧲<span>0</span></button>
+      <button class="itemBtn off" id="btnSlow">⏱️<span>0</span></button>
+    </div>
   </div>
   <script type="module" src="main.js"></script>
 </body>
