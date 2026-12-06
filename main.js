@@ -2519,6 +2519,8 @@ function updateHomeTexts() {
 }
 function setHome(home) {
   G.home = home; G.stage = home; G.last = null;
+  // 前のランの障害物・星・家電が、別のホーム画面の後ろに残って描かれないように片付ける
+  G.obs = []; G.stars = []; G.gadgets = [];
   const makai = home === 'makai';
   titleEl.classList.toggle('makai', makai);
   document.getElementById('titleText').textContent = makai ? '魔界アスレチック' : settings.title;
