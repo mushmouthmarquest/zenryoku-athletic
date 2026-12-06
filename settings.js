@@ -49,6 +49,7 @@ export const settings = {
   steamPrice: 150,     // スチームマン
   sentinelPrice: 500,  // センチネル
   goldPrice: 1000,     // 伝説のランナー
+  heroUses: 100,       // ？？？（ひみつ）が現れるまでに、アイテムを使う回数
 
   // --- 海 ---
   seaFirst: 800,       // 最初に海が来る点数

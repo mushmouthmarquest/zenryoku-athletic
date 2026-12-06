@@ -75,6 +75,25 @@ if (!wardrobe.owned.includes('normal')) wardrobe.owned.unshift('normal');
 if (!wardrobe.owned.includes(wardrobe.wear)) wardrobe.wear = 'normal';
 const saveWardrobe = () => saveJSON('run.skins', wardrobe);
 
+// アイテムを使った回数（合計）。settings.heroUses 回でひみつのスキンが現れる
+let itemUses = 0;
+try { itemUses = Math.max(0, parseInt(localStorage.getItem('run.itemUses') || '0', 10) || 0); } catch { /* 読めなくても遊べる */ }
+const heroLocked = () => !wardrobe.owned.includes('hero');
+const usesLeft = () => Math.max(0, settings.heroUses - itemUses);
+function countItemUse(n = 1) {
+  if (n <= 0) return;
+  itemUses += n;
+  try { localStorage.setItem('run.itemUses', String(itemUses)); } catch { /* 保存できなくても遊べる */ }
+  if (heroLocked() && itemUses >= settings.heroUses) {
+    wardrobe.owned.push('hero');
+    saveWardrobe();
+    G.kmText = '🛡️ 盾のヒーロー、出動！'; G.kmT = 2.2;
+    sfx.hero();
+    confetti(innerWidth / 2, innerHeight / 3, 80);
+    updateShopTexts();
+  }
+}
+
 // メダル（取った日時）と、今までに集めた星の合計
 const medals = loadJSON('run.medals', {});
 let totalStars = 0;
@@ -154,6 +173,7 @@ const sfx = {
   puffUp: () => { tone('triangle', 180, 620, 0.35, 0.12); },
   chest: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.14, 0.13), i * 70)); },
   shark: () => { tone('sawtooth', 110, 104, 0.35, 0.07); setTimeout(() => tone('sawtooth', 117, 110, 0.35, 0.07), 380); },
+  hero: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('square', f, f, i === 6 ? 0.5 : 0.13, 0.07), i * 110)); },
   wear: () => { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.01, 0.1, 0.12), i * 50)); },
 };
 // スキンごとのジャンプの音
@@ -163,6 +183,7 @@ const jumpSounds = {
   ninja: () => noise(0.12, 0.12, 2500, 'highpass'),
   whistle: (second) => { tone('sine', second ? 1180 : 980, second ? 1240 : 1020, 0.25, 0.09); tone('sine', second ? 1480 : 1230, second ? 1540 : 1270, 0.25, 0.06); noise(0.2, 0.08, 3000, 'highpass'); },
   synth: (second) => { tone('sawtooth', second ? 300 : 200, second ? 1600 : 1200, 0.15, 0.06); tone('sine', 2400, 600, 0.12, 0.05); },
+  shield: (second) => { tone('triangle', second ? 2100 : 1800, second ? 2050 : 1750, 0.25, 0.08); tone('sine', second ? 3150 : 2700, second ? 3100 : 2650, 0.2, 0.04); noise(0.05, 0.08, 4000, 'highpass'); },
   chime: (second) => { tone('triangle', second ? 1568 : 1319, second ? 1568 : 1319, 0.18, 0.12); setTimeout(() => tone('triangle', 2093, 2093, 0.2, 0.08), 60); },
 };
 function jumpSound(second) { (jumpSounds[skinById(wardrobe.wear).jump] || jumpSounds.normal)(second); }
@@ -1217,11 +1238,13 @@ function startRun() {
   G.state = 'run';
   titleEl.classList.add('hidden');
   // バリアを持っていたら、自動で着ける
-  if (bag.shield > 0) { bag.shield--; G.shield = true; }
+  let used = 0;
+  if (bag.shield > 0) { bag.shield--; G.shield = true; used++; }
   // ジャンプ靴と幸運の四つ葉も、持っていればその回だけ自動で使う
-  if (bag.shoes > 0) { bag.shoes--; G.maxJumps = 3; }
-  if (bag.clover > 0) { bag.clover--; G.starMul = 2; }
+  if (bag.shoes > 0) { bag.shoes--; G.maxJumps = 3; used++; }
+  if (bag.clover > 0) { bag.clover--; G.starMul = 2; used++; }
   saveShop();
+  countItemUse(used);
   updateHud();
   hudEl.classList.remove('hidden');
 }
@@ -1229,7 +1252,7 @@ function startRun() {
 // ================= アイテムを使う =================
 function useRocket() {
   if (G.state !== 'run' || bag.rocket <= 0 || G.rocketT > 0 || G.sea !== 'land') return; // 海の中と切りかわり中は使えない
-  bag.rocket--; saveShop();
+  bag.rocket--; saveShop(); countItemUse();
   G.rocketT = settings.rocketTime;
   p.slideT = 0; p.onGround = false; p.vy = 0; p.jumps = 2; p.holding = false;
   sfx.rocket();
@@ -1248,14 +1271,14 @@ function endRocket() {
 }
 function useMagnet() {
   if (G.state !== 'run' || bag.magnet <= 0 || G.magnetT > 0) return;
-  bag.magnet--; saveShop();
+  bag.magnet--; saveShop(); countItemUse();
   G.magnetT = settings.magnetTime;
   sfx.magnet();
   updateHud();
 }
 function useSlow() {
   if (G.state !== 'run' || bag.slow <= 0 || G.slowT > 0) return;
-  bag.slow--; saveShop();
+  bag.slow--; saveShop(); countItemUse();
   G.slowT = settings.slowTime;
   sfx.slow();
   updateHud();
@@ -1768,6 +1791,11 @@ for (const sk of SKINS) {
 
 function pickSkin(sk, card) {
   audioStart();
+  if (sk.secret && !wardrobe.owned.includes(sk.id)) {
+    sfx.nope();
+    shopMsg.textContent = `ひみつのスキン。アイテムをあと ${usesLeft()} 回使うと現れるよ`;
+    return;
+  }
   if (!wardrobe.owned.includes(sk.id)) {
     if (wallet < sk.price) {
       sfx.nope();
@@ -1778,7 +1806,7 @@ function pickSkin(sk, card) {
     wardrobe.owned.push(sk.id);
     saveShop();
     shopMsg.textContent = `${sk.name}を手に入れた！`;
-    if (SKINS.every((s) => wardrobe.owned.includes(s.id))) award('allskins');
+    if (SKINS.every((s) => s.secret || wardrobe.owned.includes(s.id))) award('allskins'); // ひみつのスキンは数に入れない
   } else {
     shopMsg.textContent = `${sk.name}に着替えた！`;
   }
@@ -1800,14 +1828,22 @@ function drawPreview(cv, id, time) {
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, cv.width, cv.height);
   c.setTransform(s, 0, 0, s, 0, 0);
-  // 足元の地面
-  c.fillStyle = 'rgba(255,255,255,.12)';
-  c.beginPath(); c.ellipse(gx, gy + 1, 18, 3, 0, 0, Math.PI * 2); c.fill();
   // 走ったり跳んだりを繰り返す
   const cyc = time % 3;
   const air = cyc > 2.2;
   const lift = air ? Math.sin(((cyc - 2.2) / 0.8) * Math.PI) * 10 : 0;
   drawRunnerSkin(c, id, { cx: gx - 2, y: gy - lift, sliding: false, air, phase: time * 13, time, wings: false });
+  if (skinById(id).secret && !wardrobe.owned.includes(id)) {
+    // まだ現れていないひみつのスキンは、黒いシルエット
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-atop'; c.fillStyle = '#0d0b1c'; c.fillRect(0, 0, cv.width, cv.height);
+    c.restore();
+  }
+  // 足元の地面
+  c.globalCompositeOperation = 'destination-over';
+  c.fillStyle = 'rgba(255,255,255,.12)';
+  c.beginPath(); c.ellipse(gx, gy + 1, 18, 3, 0, 0, Math.PI * 2); c.fill();
+  c.globalCompositeOperation = 'source-over';
 }
 
 for (const it of ITEMS) {
@@ -1851,6 +1887,16 @@ function updateShopTexts() {
   }
   for (const sk of SKINS) {
     const owned = wardrobe.owned.includes(sk.id);
+    if (sk.secret) {
+      // ひみつのスキン：現れるまでは名前も説明も「？？？」
+      sk.card.querySelector('.name').textContent = owned ? sk.name : '？？？';
+      sk.card.querySelector('.text').textContent = owned ? sk.text : `ひみつのスキン。アイテムをたくさん使うと…（あと ${usesLeft()} 回）`;
+      sk.card.classList.toggle('cant', false);
+      sk.card.classList.toggle('wearing', wardrobe.wear === sk.id);
+      sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える') : '🔒 ひみつ';
+      sk.card.querySelector('.have').textContent = owned ? '持っている' : '';
+      continue;
+    }
     sk.card.classList.toggle('cant', !owned && wallet < sk.price);
     sk.card.classList.toggle('wearing', wardrobe.wear === sk.id);
     sk.card.querySelector('.price').textContent = owned ? (wardrobe.wear === sk.id ? '✅ 着ている' : '👕 着替える') : `★ ${sk.price}`;
@@ -2096,6 +2142,7 @@ requestAnimationFrame(loop);
 window.run = {
   G, p, step, draw, jump, release, slide, startRun, nextGap, makeObstacle, obstacleRects,
   bag, useRocket, useMagnet, buy, ITEMS, openShop, closeShop, ranking, registerRank, openRanking, closeRanking, rankPlace, die,
+  get itemUses() { return itemUses; }, set itemUses(v) { itemUses = v; try { localStorage.setItem('run.itemUses', String(v)); } catch { /* */ } updateShopTexts(); }, countItemUse,
   useSlow, forceSea: () => { G.nextSea = G.score; }, makeSeaObstacle, nextSeaGap, seaHitShapes, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
