@@ -892,9 +892,10 @@ function drawWipe() {
     ctx.fill();
     // 先っぽのしぶき
     ctx.fillStyle = 'rgba(240,252,255,.9)';
-    for (let y = top; y <= H + 20; y += 16) {
+    // 大きさは段の番号 i から決める（y は画面の形によってマイナスになり、半径がマイナスだとエラーで止まる）
+    for (let i = 0, y = top; y <= H + 20; i++, y += 16) {
       const x = L + Math.sin(y * 0.05 + G.time * 8) * 14;
-      ctx.beginPath(); ctx.arc(x - 2 - ((y * 7) % 10), y, 6 + ((y * 13) % 7), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x - 2 - ((i * 7) % 10), y, 6 + ((i * 13) % 7), 0, Math.PI * 2); ctx.fill();
     }
   } else {
     // 下から上へ、泡がわき上がる
