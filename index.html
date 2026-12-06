@@ -199,7 +199,8 @@
       #rankTable td { padding: 1px 10px; }
       .panel .back { font-size: 16px; padding: 4px 26px; }
       .tabs button { font-size: 14px; padding: 3px 14px; }
-      #cards { gap: 6px; flex-wrap: nowrap; }
+      #cards { gap: 6px; flex-wrap: nowrap; justify-content: flex-start; max-width: 96vw; overflow-x: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x; padding-bottom: 6px; }
+      #cards .card { flex: 0 0 auto; }
       #cards .card { width: 118px; padding: 5px 5px 6px; }
       #cards .card .icon { font-size: 24px; }
       #cards .card .name { font-size: 13px; }
@@ -280,6 +281,8 @@
       <button class="itemBtn off" id="btnRocket">🚀<span>0</span></button>
       <button class="itemBtn off" id="btnMagnet">🧲<span>0</span></button>
       <button class="itemBtn off" id="btnSlow">⏱️<span>0</span></button>
+      <button class="itemBtn off" id="btnStar">⭐<span>0</span></button>
+      <button class="itemBtn off" id="btnBomb">💣<span>0</span></button>
     </div>
   </div>
   <script type="module" src="main.js"></script>

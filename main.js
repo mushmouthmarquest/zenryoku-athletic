@@ -61,7 +61,7 @@ const saveMakai = () => {
 // 貯めた星と持ち物（死んでも消えない）
 function loadWallet() { try { return Number(localStorage.getItem('run.stars')) || 0; } catch { return 0; } }
 function loadBag() {
-  const bag = { rocket: 0, shield: 0, magnet: 0, slow: 0, shoes: 0, clover: 0 };
+  const bag = { rocket: 0, shield: 0, magnet: 0, slow: 0, shoes: 0, clover: 0, star: 0, bomb: 0 };
   try { Object.assign(bag, JSON.parse(localStorage.getItem('run.items') || '{}')); } catch { /* 壊れていたら空にする */ }
   return bag;
 }
@@ -201,6 +201,9 @@ const sfx = {
   makai: () => { tone('sawtooth', 110, 55, 1.2, 0.08); tone('sine', 82, 80, 1.4, 0.12); setTimeout(() => noise(1.0, 0.06, 400), 100); },
   // 現世：明るい鳥のさえずり
   morning: () => { [2200, 2600, 2400, 3000].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.15, 0.08, 0.06), i * 90)); },
+  star: () => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => setTimeout(() => tone('square', f, f, 0.08, 0.06), i * 55)); },
+  bomb: () => { noise(0.8, 0.35, 300); tone('sawtooth', 120, 40, 0.6, 0.15); },
+  smash: () => { noise(0.18, 0.2, 1200); tone('square', 300, 120, 0.12, 0.06); },
   chest: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('triangle', f, f, 0.14, 0.13), i * 70)); },
   shark: () => { tone('sawtooth', 110, 104, 0.35, 0.07); setTimeout(() => tone('sawtooth', 117, 110, 0.35, 0.07), 380); },
   hero: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('square', f, f, i === 6 ? 0.5 : 0.13, 0.07), i * 110)); },
@@ -1549,7 +1552,7 @@ function stepSwimHits(dt) {
       }
       continue;
     }
-    if (G.safeT > 0) continue;
+    if (G.safeT > 0 && G.starT <= 0) continue;
     if (seaHitShapes(o).some((sh) => boxHit(b, sh))) { hit(o); if (G.state !== 'run') return; }
   }
 }
@@ -1779,6 +1782,24 @@ function drawRocketPack(time) {
 }
 
 // バリア（体のまわりの光の玉）
+// 無敵スター：虹色の光の輪（残り 1 秒で点滅）
+function drawStarPower(time) {
+  const cx = PX + 13, cy = p.y - (G.inWater && !p.onGround ? 11 : p.slideT > 0 ? 14 : 28);
+  if (G.starT < 1 && Math.sin(time * 30) < 0) return;
+  const r = 36 + Math.sin(time * 10) * 3;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) {
+    const hue = (time * 360 + i * 60) % 360;
+    ctx.strokeStyle = `hsla(${hue},100%,60%,.55)`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy, r - i * 2.5, i, i + Math.PI * 1.4); ctx.stroke();
+  }
+  const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+  g.addColorStop(0, `hsla(${(time * 360) % 360},100%,70%,.35)`); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  if (Math.random() < 0.5) emit({ x: cx - 10 + Math.random() * 20, y: cy - 20 + Math.random() * 40, vx: -80, vy: -20, life: 0.5, r: 1.6, color: '255,240,160', g: 0, sparkle: true });
+}
 function drawShield(time) {
   const cx = PX + 13, cy = p.y - (G.inWater && !p.onGround ? 11 : p.slideT > 0 ? 14 : 28);
   const r = 40 + Math.sin(time * 6) * 2;
@@ -1832,6 +1853,7 @@ const G = {
   rocketT: 0,      // ロケットの残り時間
   boost: 1,        // 今の速さの倍率（ロケット中は大きくなる）
   magnetT: 0,      // 磁石の残り時間
+  starT: 0,        // 無敵スターの残り時間
   shield: false,   // バリアを着けているか
   safeT: 0,        // ぶつかっても平気な残り時間（バリアがこわれた直後・ロケットの着地直後）
   slowT: 0,        // スロー時計の残り時間
@@ -1863,7 +1885,7 @@ function resetRun() {
   G.obs = []; G.stars = []; G.runStars = 0; G.missedStars = 0; G.nightChecked = false;
   // 1 個目の場所も毎回変える（gadgetFirst の半分〜2.5 倍）
   G.gadgets = []; G.lastGadget = null; G.nextGadget = pickGadgetSpot(settings.gadgetFirst * 0.5, settings.gadgetFirst * 2.5);
-  G.rocketT = 0; G.boost = 1; G.magnetT = 0; G.shield = false; G.safeT = 0;
+  G.rocketT = 0; G.boost = 1; G.magnetT = 0; G.shield = false; G.safeT = 0; G.starT = 0;
   G.slowT = 0; G.slowMul = 1; G.maxJumps = 2; G.starMul = 1; G.nextKm = 1000; G.kmT = 0;
   G.sea = 'land'; G.inWater = false; G.seaT = 0; G.nextSea = settings.seaFirst; G.seaCount = 0; G.wipe = 0; G.waterMul = 1;
   G.forest = 'land'; G.forestT = 0; G.forestMix = 0; G.nextForest = settings.forestFirst;
@@ -1935,8 +1957,39 @@ function useSlow() {
   sfx.slow();
   updateHud();
 }
+function useStar() {
+  if (G.state !== 'run' || bag.star <= 0 || G.starT > 0) return;
+  bag.star--; saveShop(); countItemUse(); G.pressedItem = true;
+  G.starT = settings.starTime;
+  sfx.star();
+  updateHud();
+}
+function useBomb() {
+  if (G.state !== 'run' || bag.bomb <= 0) return;
+  bag.bomb--; saveShop(); countItemUse(); G.pressedItem = true;
+  let n = 0;
+  for (const o of G.obs) {
+    if (o.kind === 'chest' || o.x > W || o.x + o.w < 0) continue;
+    smash(o, false); n++;
+  }
+  G.shake = 0.5; G.flash = 0.4;
+  sfx.bomb();
+  puff(W * 0.6, GROUND - 60, 30, 3);
+  G.kmText = n ? `💣 ドカーン！ ${n} 個ふき飛ばした` : '💣 ドカーン！'; G.kmT = 1.2;
+  updateHud();
+}
+// 障害物をこわして、けむりを出す（無敵スター・ばくだん）
+function smash(o, sound = true) {
+  o.broken = true;
+  const cx = o.x + Math.min(o.w, 60) / 2, cy = o.kind === 'drone' ? droneY(o) : GROUND - 20;
+  puff(cx, cy, 10, 2);
+  for (let i = 0; i < 8; i++) emit({ x: cx, y: cy, vx: 60 + Math.random() * 160, vy: -120 - Math.random() * 160, life: 0.8, r: 2, color: '255,220,120', g: 400, sparkle: true });
+  if (sound) sfx.smash();
+}
+
 // ぶつかった時：バリアがあれば助かる
 function hit(o) {
+  if (G.starT > 0) { if (o) smash(o); return; } // 無敵スター：こわして走りぬける
   if (G.shield) {
     G.shield = false; G.safeT = 1.0; G.shake = 0.2;
     if (o) o.broken = true;
@@ -2120,6 +2173,7 @@ function step(dt) {
   if (G.score >= settings.captainScore && !G.pressedItem) unlockSecret('captain', '⭐ 星のキャプテン、参上！');
   if (G.safeT > 0) G.safeT -= dt;
   if (G.magnetT > 0) { G.magnetT -= dt; if (G.magnetT <= 0) updateHud(); }
+  if (G.starT > 0) { G.starT -= dt; if (G.starT <= 0) { G.safeT = Math.max(G.safeT, 0.5); updateHud(); } } // 切れた直後は少しだけ守る
 
   // 障害物と星を流す・作る
   for (const o of G.obs) {
@@ -2281,7 +2335,7 @@ function step(dt) {
   const b = playerBox();
   for (const o of G.obs) {
     if (o.kind === 'hammer') {
-      if (G.safeT <= 0 && hitHammer(o, b)) { hit(o); if (G.state !== 'run') return; }
+      if ((G.safeT <= 0 || G.starT > 0) && hitHammer(o, b)) { hit(o); if (G.state !== 'run') return; }
       continue;
     }
     const r = obstacleRects(o);
@@ -2289,14 +2343,15 @@ function step(dt) {
     const onTop = r.top !== null && p.onGround && Math.abs(p.y - r.top) < 1;
     if (onTop) continue;
     if (b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y) {
+      if (G.starT > 0) { smash(o); continue; }
       if (G.safeT > 0) continue;
       hit(o);
       if (G.state !== 'run') return;
     }
   }
   // 穴に落ちた：バリアがあれば（こわれた直後も）跳ね上がって助かる
-  if (p.y > GROUND + 40 && (G.shield || G.safeT > 0)) {
-    if (G.shield) hit(null);
+  if (p.y > GROUND + 40 && (G.shield || G.safeT > 0 || G.starT > 0)) {
+    if (G.shield && G.starT <= 0) hit(null);
     p.vy = -settings.jumpPower * 1.25; p.jumps = 1; p.onGround = false;
     sfx.jump2();
   }
@@ -2326,7 +2381,8 @@ function draw() {
   if (G.state !== 'title') {
     if (G.rocketT > 0) drawRocketPack(G.time);
     drawRunner(night, G.time);
-    if (G.shield || (G.safeT > 0 && G.state === 'run' && G.rocketT <= 0)) drawShield(G.time);
+    if (G.starT > 0 && G.state === 'run') drawStarPower(G.time);
+    else if (G.shield || (G.safeT > 0 && G.state === 'run' && G.rocketT <= 0)) drawShield(G.time);
   }
 
   for (const d of dust) {
@@ -2497,6 +2553,9 @@ const ITEMS = [
   { id: 'slow', icon: '⏱️', name: 'スロー時計', price: settings.slowPrice, text: `${settings.slowTime} 秒間、流れる速さが半分になる。ボタンで使う` },
   { id: 'shoes', icon: '👟', name: 'ジャンプ靴', price: settings.shoesPrice, text: 'その回だけ三段ジャンプができる。スタートで自動' },
   { id: 'clover', icon: '🍀', name: '幸運の四つ葉', price: settings.cloverPrice, text: 'その回だけ、取った星が 2 倍。スタートで自動' },
+  { id: 'star', icon: '⭐', name: '無敵スター', price: settings.starPrice, text: `${settings.starTime} 秒間無敵！ぶつかった障害物はこわれる。ボタンで使う` },
+  { id: 'bomb', icon: '💣', name: 'ばくだん', price: settings.bombPrice, text: '画面の中の障害物を全部ふき飛ばす。ボタンで使う' },
+  { id: 'box', icon: '🎁', name: 'ふしぎな箱', price: settings.boxPrice, text: '買うとその場で開く。何かのアイテムがランダムに入っている', instant: true },
 ];
 const shopEl = document.getElementById('shop');
 const cardsEl = document.getElementById('cards');
@@ -2641,10 +2700,22 @@ function buy(it, card) {
     return;
   }
   wallet -= it.price;
-  bag[it.id]++;
-  saveShop();
-  sfx.buy();
-  shopMsg.textContent = `${it.icon} ${it.name}を買った！`;
+  if (it.instant) {
+    // ふしぎな箱：ほかのアイテムがランダムに 1 つ（高いものほど出にくい）
+    const pool = ITEMS.filter((x) => !x.instant);
+    const weights = pool.map((x) => 1 / x.price);
+    let r = Math.random() * weights.reduce((a, b) => a + b, 0), got = pool[0];
+    for (let i = 0; i < pool.length; i++) { r -= weights[i]; if (r <= 0) { got = pool[i]; break; } }
+    bag[got.id]++;
+    saveShop();
+    sfx.chest();
+    shopMsg.textContent = `🎁 中身は ${got.icon} ${got.name}！`;
+  } else {
+    bag[it.id]++;
+    saveShop();
+    sfx.buy();
+    shopMsg.textContent = `${it.icon} ${it.name}を買った！`;
+  }
   if (card) {
     card.classList.remove('bought'); void card.offsetWidth; card.classList.add('bought');
     const r = card.getBoundingClientRect();
@@ -2658,7 +2729,7 @@ function updateShopTexts() {
   document.getElementById('shopStars').textContent = String(wallet);
   for (const it of ITEMS) {
     it.card.classList.toggle('cant', wallet < it.price);
-    it.card.querySelector('.have').textContent = `持っている：${bag[it.id]} 個`;
+    it.card.querySelector('.have').textContent = it.instant ? 'すぐに開ける' : `持っている：${bag[it.id]} 個`;
   }
   for (const sk of SKINS) {
     const owned = wardrobe.owned.includes(sk.id);
@@ -2881,9 +2952,13 @@ const hudStars = document.getElementById('hudStars');
 const btnRocket = document.getElementById('btnRocket');
 const btnMagnet = document.getElementById('btnMagnet');
 const btnSlow = document.getElementById('btnSlow');
+const btnStar = document.getElementById('btnStar');
+const btnBomb = document.getElementById('btnBomb');
 itemButton(btnRocket, useRocket);
 itemButton(btnMagnet, useMagnet);
 itemButton(btnSlow, useSlow);
+itemButton(btnStar, useStar);
+itemButton(btnBomb, useBomb);
 function updateHud(got = false) {
   hudStars.textContent = `★ ${wallet}${G.starMul > 1 ? ' 🍀×2' : ''}${G.maxJumps > 2 ? ' 👟' : ''}`;
   if (got) { hudStars.classList.remove('got'); void hudStars.offsetWidth; hudStars.classList.add('got'); }
@@ -2896,6 +2971,8 @@ function updateHud(got = false) {
   if (G.state === 'run' && G.sea !== 'land') btnRocket.classList.add('off');
   set(btnMagnet, bag.magnet, G.magnetT > 0);
   set(btnSlow, bag.slow, G.slowT > 0);
+  set(btnStar, bag.star, G.starT > 0);
+  set(btnBomb, bag.bomb, false);
 }
 
 showTitle();
