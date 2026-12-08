@@ -36,7 +36,37 @@
     #title .medalBtn { background: linear-gradient(#ffb347, #e0731c); box-shadow: 0 4px 0 #8a3f00, 0 8px 16px rgba(0,0,0,.35); }
     #title .medalBtn span { font-size: .75em; opacity: .9; }
     #title .rankBtn.makaiBtn { background: linear-gradient(#8a1020, #3a0610); box-shadow: 0 4px 0 #1a0206, 0 0 18px rgba(255,40,40,.45); text-shadow: 0 0 8px #ff3030; }
-    #title .makaiBtn span, #title .homeBtn span { font-size: .7em; opacity: .9; }
+    #title .makaiBtn span, #title .homeBtn span, #title .factoryBtn span, #title .apartBtn span { font-size: .7em; opacity: .9; }
+    #title .rankBtn.factoryBtn { background: linear-gradient(#5a7290, #263850); box-shadow: 0 4px 0 #111a28, 0 0 18px rgba(80,220,255,.45); text-shadow: 0 0 8px #4cc9f0; }
+    #title .rankBtn.apartBtn { background: linear-gradient(#f4a261, #c8553d); box-shadow: 0 4px 0 #6e2a16, 0 8px 16px rgba(0,0,0,.35); }
+    #title .rankBtn.locked { filter: grayscale(.7) brightness(.8); }
+    #title .rankBtn.shake { animation: shake .4s; }
+    @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+    /* ロボットファクトリーのホーム画面 */
+    #title.factory { background: rgba(4, 16, 34, .5); }
+    #title.factory h1 { color: #7ef0ff; text-shadow: 0 4px 0 #0a3050, 0 0 24px rgba(80,220,255,.85); }
+    #title.factory .sub { color: #bfefff; }
+    #title.factory .scores b { color: #7ef0ff; }
+    #title.factory .start { color: #dff9ff; text-shadow: 0 0 10px #29b6f6; }
+    /* ロボットアパート */
+    #apartView { width: min(94vw, 600px); height: auto; aspect-ratio: 3 / 1; border-radius: 12px; }
+    #apart .wallet { font-size: clamp(16px, 3vw, 22px); font-weight: 800; }
+    #apart .wallet b { color: #ffe066; }
+    #robotCards {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; width: min(96vw, 940px);
+      max-height: 38vh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+    }
+    .rcard { background: rgba(255,255,255,.07); border: 2px solid #4a5a7a; border-radius: 12px; padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .rcard.home { border-color: #7ef0ff; box-shadow: 0 0 10px rgba(126,240,255,.4); }
+    .rcard .rname { font-weight: 900; font-size: 15px; }
+    .rcard .rlv { color: #ffe066; font-size: 13px; min-height: 1.2em; }
+    .rcard .rtext { font-size: 11px; color: #c9c3e6; line-height: 1.35; min-height: 2.7em; }
+    .rcard .rbtns { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+    .rcard button { font-size: 13px; font-weight: 800; border-radius: 999px; padding: 4px 10px; border: 0; color: #3a2400; background: linear-gradient(#ffe98a, #ffb627); }
+    .rcard button.off { filter: grayscale(.8) brightness(.7); }
+    .rcard button.move { background: transparent; color: #c9c3e6; border: 1px solid #c9c3e6; }
+    #apartMsg { min-height: 1.2em; color: #ffe066; font-size: 14px; }
+    #apart.hidden { display: none; }
     #title .rankBtn.homeBtn { background: linear-gradient(#ffe98a, #ff9f43); color: #5a2a00; box-shadow: 0 4px 0 #b86e00, 0 0 18px rgba(255,220,120,.6); }
     #title .rankBtn.hidden { display: none; }
     /* 魔界のホーム画面 */
@@ -218,6 +248,12 @@
       .mcell { padding: 4px; }
       .medal { width: 32px; height: 32px; font-size: 17px; }
       .itemBtn { width: 52px; height: 52px; font-size: 24px; }
+      #apartView { width: min(42vw, 320px); }
+      #robotCards { max-height: 48vh; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+      .rcard { padding: 4px; gap: 1px; }
+      .rcard .icon { display: none; }
+      .rcard .rtext { display: none; }
+      #apart .wallet { font-size: 15px; }
     }
     /* チュートリアル */
     #title .rankBtn.tutBtn { background: linear-gradient(#5fd38a, #23955a); box-shadow: 0 4px 0 #0f5a32, 0 8px 16px rgba(0,0,0,.35); }
@@ -265,6 +301,8 @@
       <button class="rankBtn" id="rankBtn">🏆 ランキング</button>
       <button class="rankBtn medalBtn" id="medalBtn">🏅 メダル <span id="medalCount"></span></button>
       <button class="rankBtn makaiBtn" id="makaiBtn">👹 魔界 <span id="makaiInfo"></span></button>
+      <button class="rankBtn factoryBtn" id="factoryBtn">🤖 ロボット工場 <span id="factoryInfo"></span></button>
+      <button class="rankBtn apartBtn" id="apartBtn">🏢 ロボットアパート <span id="apartInfo"></span></button>
       <button class="rankBtn homeBtn hidden" id="homeBtn">🌅 現世へ戻る</button>
       <button class="rankBtn tutBtn" id="tutBtn">📖 チュートリアル</button>
     </div>
@@ -300,6 +338,14 @@
     <div id="medalTotal"></div>
     <div id="medalGrid"></div>
     <button class="back" id="medalBack">戻る</button>
+  </div>
+  <div id="apart" class="panel hidden">
+    <h2>🏢 ロボットアパート</h2>
+    <div class="wallet">持っている星 ★ <b id="apartStars">0</b>　部屋 <b id="apartRooms">0</b>/5</div>
+    <canvas id="apartView" width="1200" height="400"></canvas>
+    <div id="robotCards"></div>
+    <div id="apartMsg"></div>
+    <button class="back" id="apartBack">戻る</button>
   </div>
   <div id="medalToast" class="toast"></div>
   <canvas id="fx"></canvas>

@@ -59,6 +59,11 @@ const saveMakai = () => {
   try { localStorage.setItem('run.bestMakai', String(bestMakai)); localStorage.setItem('run.makaiPlays', String(makaiPlays)); } catch { /* 保存できなくても遊べる */ }
 };
 // 貯めた星と持ち物（死んでも消えない）
+// ロボットファクトリーのハイスコア（現世・魔界とは別）
+let bestFactory = 0;
+try { bestFactory = Number(localStorage.getItem('run.bestFactory')) || 0; } catch { /* 読めなくても遊べる */ }
+const saveBestFactory = () => { try { localStorage.setItem('run.bestFactory', String(bestFactory)); } catch { /* 保存できなくても遊べる */ } };
+
 function loadWallet() { try { return Number(localStorage.getItem('run.stars')) || 0; } catch { return 0; } }
 function loadBag() {
   const bag = { rocket: 0, shield: 0, magnet: 0, slow: 0, shoes: 0, clover: 0, star: 0, bomb: 0 };
@@ -91,6 +96,13 @@ if (!Array.isArray(wardrobe.owned)) wardrobe.owned = ['normal'];
 if (!wardrobe.owned.includes('normal')) wardrobe.owned.unshift('normal');
 if (!wardrobe.owned.includes(wardrobe.wear)) wardrobe.wear = 'normal';
 const saveWardrobe = () => saveJSON('run.skins', wardrobe);
+// ロボットアパート：open（開いたか）と、住んでいるロボット（最大 5 体）
+const apart = { open: false, rooms: [], ...loadJSON('run.apart', {}) };
+const saveApart = () => saveJSON('run.apart', apart);
+const APART_ROOMS = 5;
+const robotLv = (id) => (apart.rooms.find((r) => r.id === id) || { lv: 0 }).lv;
+// ロボットのレベルに合わせて、アイテムの効果を何倍にするか（Lv1 で 1.2 倍 … Lv5 で 2 倍）
+const robotBoost = (id) => 1 + (robotLv(id) * settings.robotPower) / 100;
 
 // 合計の回数（メダル用）：ジャンプした回数・遊んだ回数
 const counts = loadJSON('run.counts', { jumps: 0, plays: 0 });
@@ -209,6 +221,9 @@ const sfx = {
   hero: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone('square', f, f, i === 6 ? 0.5 : 0.13, 0.07), i * 110)); },
   roar: () => { tone('sawtooth', 160, 70, 0.7, 0.12); tone('square', 110, 55, 0.6, 0.05); noise(0.7, 0.2, 500); },
   leaves: () => { noise(1.0, 0.12, 2500, 'highpass'); setTimeout(() => noise(0.8, 0.08, 3500, 'highpass'), 250); },
+  // ロボットファクトリー：機械が起動する音／ロボットが走ってくる「ウィーン」
+  factory: () => { [196, 262, 392, 523].forEach((f, i) => setTimeout(() => tone('square', f, f * 1.02, 0.12, 0.05), i * 90)); noise(0.5, 0.06, 2500, 'highpass'); },
+  whir: () => { tone('sawtooth', 300, 700, 0.45, 0.04); tone('sine', 600, 1300, 0.45, 0.05); },
   wear: () => { [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => tone('sine', f, f * 1.01, 0.1, 0.12), i * 50)); },
 };
 // スキンごとのジャンプの音
@@ -408,6 +423,7 @@ function drawGround(scroll, night, pits) {
     // 草
     ctx.fillStyle = col('grass', night);
     ctx.fillRect(a, GROUND, b - a, 9);
+    if (G.stage === 'factory') { drawHazard(a, b, scroll, night); continue; } // 工場は鉄の床と黄色のしましま
     ctx.fillStyle = col('grassDark', night);
     for (let k = Math.floor((a + scroll) / 12) * 12 - scroll; k < b; k += 12) {
       if (k < a || k > b - 6) continue;
@@ -417,6 +433,7 @@ function drawGround(scroll, night, pits) {
   // 穴の中（魔界は溶岩）
   for (const p of pits) {
     if (p.makai) { drawLava(p); continue; }
+    if (p.factory) { drawHatch(p); continue; }
     const g = ctx.createLinearGradient(0, GROUND, 0, H);
     g.addColorStop(0, '#1a0f16'); g.addColorStop(1, '#000');
     ctx.fillStyle = g;
@@ -461,7 +478,7 @@ function hammerHead(o) {
 function nextGap(speed, o) {
   const air = (2 * settings.jumpPower) / settings.gravity;      // 普通のジャンプで空中にいる時間
   const min = speed * (air + 0.25) + 60;
-  let gap = min + speed * (0.35 + Math.random() * 0.9) * settings.obstacleGap;
+  let gap = min + speed * (0.35 + Math.random() * 0.9) * settings.obstacleGap * (stage().gapMul || 1);
   if (o && o.kind === 'tramp') gap += speed * 0.8;              // トランポリンの大ジャンプの着地分
   return gap;
 }
@@ -713,9 +730,274 @@ function drawMakaiBackground(scroll, night, time) {
   }
 }
 
+// ================= ロボットファクトリー =================
+// 当たり判定と動きは今ある種類を使い回して、見た目だけ工場にする（o.factory）
+// 部品の箱＝hurdle／ハッチ＝pit／鉄の材料＝wall／つるした鉄骨＝board／走るロボット・速いロボット＝log
+// 見回りドローン＝drone／ロボットアーム＝hammer
+function makeFactoryObstacle(x, speed, score) {
+  const e = stage().early || 1;
+  const pool = ['crate', 'crate', 'hatch'];
+  if (score > 60 * e) pool.push('beam', 'beam');
+  if (score > 150 * e) pool.push('steel');
+  if (score > 250 * e) pool.push('walker', 'walker');
+  if (score > 350 * e) pool.push('drone', 'drone');
+  if (score > 450 * e) pool.push('roller', 'roller');
+  if (score > 550 * e) pool.push('arm', 'arm');
+  const look = pool[Math.floor(Math.random() * pool.length)];
+  let o;
+  switch (look) {
+    case 'crate': o = { kind: 'hurdle', x, w: 26 }; break;
+    case 'hatch': o = { kind: 'pit', x, w: clamp(speed * 0.24, 60, 170) }; break;
+    case 'beam': o = { kind: 'board', x, w: 44 }; break;
+    case 'steel': o = { kind: 'wall', x, w: 38, h: 92 + Math.random() * 12 }; break;
+    case 'walker': case 'roller': {
+      // 走る人に向かって走ってくる。来るのが早いぶん、最初は奥に置く
+      const roll = look === 'roller' ? 190 : 130;
+      o = { kind: 'log', x: x + roll * Math.max(0, x - PX) / speed, w: 34, roll, ang: 0 };
+      break;
+    }
+    case 'drone': o = { kind: 'drone', x, w: 40, high: Math.random() < 0.5, ph: Math.random() * 6, heard: false }; break;
+    case 'arm': o = { kind: 'hammer', x, w: 250, ph: Math.random() * Math.PI * 2 }; break;
+  }
+  o.factory = true; o.look = look;
+  return o;
+}
+
+// 黄色と黒のしましま（床のふち・箱の帯）
+function stripes(x, y, w, h, off = 0) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = '#1a1a1a'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#ffd23f';
+  const s = 12;
+  for (let k = x - h - ((off % s) + s) % s; k < x + w; k += s) {
+    ctx.beginPath(); ctx.moveTo(k, y + h); ctx.lineTo(k + h, y); ctx.lineTo(k + h + s / 2, y); ctx.lineTo(k + s / 2, y + h); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawHazard(a, b, scroll, night) {
+  stripes(a, GROUND, b - a, 7, scroll);
+  // 鉄の床のつなぎ目
+  ctx.fillStyle = col('dirtDark', night);
+  for (let k = Math.floor((a + scroll) / 64) * 64 - scroll; k < b; k += 64) if (k > a) ctx.fillRect(k, GROUND + 7, 2, H - GROUND);
+}
+// 開いた床のハッチ（中で歯車が回る）
+function drawHatch(p) {
+  ctx.fillStyle = '#05080e';
+  ctx.fillRect(p.x, GROUND + 4, p.w, H - GROUND);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(p.x, GROUND + 4, p.w, H - GROUND); ctx.clip();
+  for (let i = 0; i < Math.ceil(p.w / 50) + 1; i++) {
+    const cx = p.x + 18 + i * 46, cy = GROUND + 44 + (i % 2) * 16;
+    gear(cx, cy, 16, G.time * (i % 2 ? -2 : 2), '#3a4658');
+  }
+  ctx.restore();
+  // 開いたふた（両はし）
+  ctx.fillStyle = '#6b7a90';
+  ctx.beginPath(); ctx.moveTo(p.x, GROUND); ctx.lineTo(p.x + 7, GROUND + 26); ctx.lineTo(p.x + 3, GROUND + 26); ctx.lineTo(p.x - 3, GROUND); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(p.x + p.w, GROUND); ctx.lineTo(p.x + p.w - 7, GROUND + 26); ctx.lineTo(p.x + p.w - 3, GROUND + 26); ctx.lineTo(p.x + p.w + 3, GROUND); ctx.fill();
+  // 赤い警告ランプ
+  ctx.fillStyle = Math.sin(G.time * 8) > 0 ? '#ff4040' : '#7a1010';
+  ctx.beginPath(); ctx.arc(p.x + p.w / 2, GROUND + 8, 3, 0, Math.PI * 2); ctx.fill();
+}
+function gear(cx, cy, r, a, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const t = a + (i / 16) * Math.PI * 2, rr = i % 2 ? r : r * 0.78;
+    ctx.lineTo(cx + Math.cos(t) * rr, cy + Math.sin(t) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#05080e'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.3, 0, Math.PI * 2); ctx.fill();
+}
+// 小さいロボット（走ってくるロボット・速いロボット）
+function drawWalker(o, night) {
+  const fast = o.look === 'roller';
+  const cx = o.x + 17, base = GROUND;
+  const body = mix(fast ? '#e85d4a' : '#9fb0c8', fast ? '#6a2a24' : '#4a5668', night * 0.6);
+  const dark = mix('#3a4658', '#1a2030', night * 0.6);
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  ctx.beginPath(); ctx.ellipse(cx, base + 2, 15, 3, 0, 0, Math.PI * 2); ctx.fill();
+  if (fast) {
+    // 一輪のローラー
+    ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(cx, base - 7, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(G.time * -20) * 6, base - 7 + Math.sin(G.time * -20) * 6); ctx.lineTo(cx, base - 7); ctx.stroke();
+  } else {
+    // ガシャガシャ動く足
+    const s = Math.sin(G.time * 16) * 5;
+    ctx.fillStyle = dark;
+    ctx.fillRect(cx - 7 + s, base - 10, 5, 10); ctx.fillRect(cx + 2 - s, base - 10, 5, 10);
+  }
+  // 体と頭
+  ctx.fillStyle = body;
+  ctx.fillRect(cx - 12, base - 26, 24, 16);
+  ctx.fillRect(cx - 9, base - 36, 18, 11);
+  ctx.fillStyle = dark; ctx.fillRect(cx - 12, base - 19, 24, 3);
+  // 赤い目（左を向いている）
+  ctx.save(); ctx.shadowColor = '#ff2020'; ctx.shadowBlur = 8;
+  ctx.fillStyle = '#ff3030'; ctx.fillRect(cx - 8, base - 33, 9, 3);
+  ctx.restore();
+  // アンテナ
+  ctx.strokeStyle = dark; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx + 3, base - 36); ctx.lineTo(cx + 5, base - 42); ctx.stroke();
+  ctx.fillStyle = Math.sin(G.time * 10) > 0 ? '#7ef0ff' : '#2a6a80';
+  ctx.beginPath(); ctx.arc(cx + 5, base - 43, 2, 0, Math.PI * 2); ctx.fill();
+  // 速さの線
+  ctx.strokeStyle = 'rgba(160,230,255,.45)'; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(cx + 16 + i * 4, base - 30 + i * 8); ctx.lineTo(cx + (fast ? 34 : 26) + i * 6, base - 30 + i * 8); ctx.stroke(); }
+}
+function drawFactoryObstacle(o, night) {
+  const steel = mix('#9aa8bc', '#4a5466', night * 0.6), steelDark = mix('#5e6a7e', '#262e3c', night * 0.6);
+  switch (o.look) {
+    case 'crate': {
+      // 部品の箱（上にしましま・ボルト）
+      ctx.fillStyle = steel; ctx.fillRect(o.x, GROUND - 40, o.w, 40);
+      ctx.fillStyle = steelDark; ctx.fillRect(o.x, GROUND - 40, 3, 40); ctx.fillRect(o.x + o.w - 3, GROUND - 40, 3, 40);
+      stripes(o.x, GROUND - 40, o.w, 6);
+      ctx.fillStyle = steelDark;
+      for (const [bx, by] of [[6, 14], [o.w - 6, 14], [6, 34], [o.w - 6, 34]]) { ctx.beginPath(); ctx.arc(o.x + bx, GROUND - 40 + by, 1.8, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    }
+    case 'steel': {
+      // 大きい鉄の材料（鉄骨を積んで、黄色いバンドでとめている）
+      const top = GROUND - o.h;
+      ctx.fillStyle = steelDark; ctx.fillRect(o.x, top, o.w, o.h);
+      ctx.fillStyle = steel;
+      for (let y = top + 2; y < GROUND - 4; y += 13) ctx.fillRect(o.x + 2, y, o.w - 4, 9);
+      ctx.fillStyle = mix('#ffd23f', '#8a7020', night * 0.5);
+      ctx.fillRect(o.x + 7, top, 4, o.h); ctx.fillRect(o.x + o.w - 11, top, 4, o.h);
+      break;
+    }
+    case 'beam': {
+      // クレーンでつるした鉄骨（上から太いワイヤー。上は通れない）
+      const by = BOARD_BOTTOM - 30;
+      ctx.fillStyle = mix('#2a3444', '#11161f', night * 0.6);
+      ctx.fillRect(o.x + 16, -offsetY, 12, by + offsetY);
+      ctx.fillStyle = mix('#ffd23f', '#8a7020', night * 0.5);
+      ctx.fillRect(o.x + 12, by - 10, 20, 10);
+      ctx.fillStyle = steel; ctx.fillRect(o.x, by, o.w, 30);
+      ctx.fillStyle = steelDark; ctx.fillRect(o.x, by + 6, o.w, 3); ctx.fillRect(o.x, by + 21, o.w, 3);
+      stripes(o.x, BOARD_BOTTOM - 5, o.w, 5, G.time * 10);
+      break;
+    }
+    case 'walker': case 'roller': drawWalker(o, night); break;
+    case 'drone': {
+      const cx = o.x + o.w / 2, cy = droneY(o);
+      ctx.fillStyle = `rgba(0,0,0,${o.high ? 0.12 : 0.22})`;
+      ctx.beginPath(); ctx.ellipse(cx, GROUND + 2, 14, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+      // 丸い見回りドローン
+      ctx.fillStyle = steelDark; ctx.fillRect(cx - 18, cy - 10, 36, 3);
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(200,240,255,.6)';
+      const pw = 9 * Math.abs(Math.sin(G.time * 50));
+      ctx.fillRect(cx - 18 - pw, cy - 12, pw * 2, 2); ctx.fillRect(cx + 18 - pw, cy - 12, pw * 2, 2);
+      // ライト：赤＝高い（くぐる）、黄＝低い（跳ぶ）。いつもと同じ
+      const blink = Math.sin(G.time * 10) > 0 ? 1 : 0.45;
+      ctx.save(); ctx.shadowColor = o.high ? '#ff3b3b' : '#ffd23f'; ctx.shadowBlur = 10;
+      ctx.fillStyle = o.high ? `rgba(255,70,70,${blink})` : `rgba(255,215,60,${blink})`;
+      ctx.beginPath(); ctx.arc(cx - 3, cy, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.beginPath();
+      if (o.high) { ctx.moveTo(cx, cy + 18); ctx.lineTo(cx - 5, cy + 12); ctx.lineTo(cx + 5, cy + 12); }
+      else { ctx.moveTo(cx, cy - 22); ctx.lineTo(cx - 5, cy - 16); ctx.lineTo(cx + 5, cy - 16); }
+      ctx.fill();
+      break;
+    }
+    case 'arm': {
+      // 天井からふり回るロボットアーム
+      const h = hammerHead(o);
+      ctx.fillStyle = mix('#2a3444', '#11161f', night * 0.6);
+      ctx.fillRect(h.px - 9, -offsetY, 18, h.py + offsetY);
+      ctx.fillStyle = steelDark; ctx.fillRect(h.px - 22, h.py - 10, 44, 14);
+      ctx.strokeStyle = steel; ctx.lineWidth = 10; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(h.px, h.py); ctx.lineTo(h.x, h.y); ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = mix('#ffd23f', '#8a7020', night * 0.5);
+      const mx = (h.px + h.x) / 2, my = (h.py + h.y) / 2;
+      ctx.beginPath(); ctx.arc(h.px, h.py, 7, 0, Math.PI * 2); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(-h.a);
+      ctx.fillStyle = steel; ctx.fillRect(-26, -HAMMER_R, 52, HAMMER_R * 2);
+      stripes(-26, -HAMMER_R, 52, 6, 0);
+      ctx.fillStyle = steelDark; ctx.fillRect(-26, HAMMER_R - 6, 52, 6);
+      ctx.save(); ctx.shadowColor = '#7ef0ff'; ctx.shadowBlur = 8;
+      ctx.fillStyle = '#7ef0ff'; ctx.fillRect(-8, -2, 16, 5);
+      ctx.restore();
+      ctx.restore();
+      break;
+    }
+  }
+}
+
+// 工場の背景（鉄のかべ・光るライン・ベルトコンベア・組み立て中のロボット・火花）
+const factoryBots = Array.from({ length: 8 }, (_, i) => ({ x: i * 300 + srand() * 120, h: 70 + srand() * 40, ph: srand() * 6 }));
+function drawFactoryBackground(scroll, night, time) {
+  const wall = ctx.createLinearGradient(0, -offsetY, 0, GROUND);
+  wall.addColorStop(0, col('skyTop', night));
+  wall.addColorStop(0.55, col('skyMid', night));
+  wall.addColorStop(1, col('skyLow', night));
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, -offsetY, W, viewH);
+  // かべのパネル
+  ctx.strokeStyle = col('far', night); ctx.lineWidth = 2;
+  const ps = scroll * 0.15;
+  ctx.beginPath();
+  for (let x = -(ps % 90); x <= W; x += 90) { ctx.moveTo(x, -offsetY); ctx.lineTo(x, 226); }
+  for (const y of [40, 120, 190]) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+  // 光る水色のライン（ゆっくり明るさが変わる）
+  ctx.fillStyle = `rgba(90,220,255,${0.35 + 0.2 * Math.sin(time * 2)})`;
+  ctx.fillRect(0, 78, W, 2); ctx.fillRect(0, 160, W, 2);
+  // 天井のランプ
+  const ls = scroll * 0.3;
+  for (let x = -(ls % 180) + 40; x <= W + 40; x += 180) {
+    ctx.fillStyle = 'rgba(160,230,255,.07)';
+    ctx.beginPath(); ctx.moveTo(x - 8, 14 - offsetY * 0.2); ctx.lineTo(x + 8, 14 - offsetY * 0.2); ctx.lineTo(x + 50, 226); ctx.lineTo(x - 50, 226); ctx.fill();
+    ctx.fillStyle = '#cdeeff'; ctx.fillRect(x - 10, 8 - offsetY * 0.2, 20, 6);
+  }
+  // 組み立て中の大きいロボット（クレーンでつるされている）と、溶接の火花
+  const bs = scroll * 0.25, span = 2400;
+  for (const b of factoryBots) {
+    const x = ((b.x - bs) % span + span) % span - 60;
+    if (x > W + 60) continue;
+    const top = 226 - b.h;
+    ctx.fillStyle = col('mid', night);
+    ctx.fillRect(x + 18, -offsetY, 4, top + offsetY);               // つり下げのワイヤー
+    ctx.fillRect(x, top + 22, 40, b.h * 0.45);                      // 体
+    ctx.fillRect(x + 8, top, 24, 20);                               // 頭
+    ctx.fillRect(x - 10, top + 26, 8, b.h * 0.35); ctx.fillRect(x + 42, top + 26, 8, b.h * 0.35); // うで
+    ctx.fillStyle = `rgba(90,220,255,${0.5 + 0.5 * Math.sin(time * 3 + b.ph)})`;
+    ctx.fillRect(x + 12, top + 7, 16, 4);                           // 目
+    // 火花（1 秒の中の短い間だけ、数本の線）
+    const t = (time * 0.8 + b.ph) % 1;
+    if (t < 0.25) {
+      ctx.strokeStyle = `rgba(255,220,120,${1 - t * 4})`; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI * 0.9 + i * 0.4 + b.ph, r1 = 3 + t * 40, r2 = r1 + 6;
+        ctx.moveTo(x + 46 + Math.cos(a) * r1, top + 40 + Math.sin(a) * r1); ctx.lineTo(x + 46 + Math.cos(a) * r2, top + 40 + Math.sin(a) * r2);
+      }
+      ctx.stroke();
+    }
+  }
+  // ベルトコンベア（自分でも少し流れて、部品を運ぶ）
+  const cy = 232, cs = scroll * 0.5 + time * 30;
+  ctx.fillStyle = col('trees', night); ctx.fillRect(0, cy, W, 12);
+  ctx.fillStyle = col('mid', night);
+  for (let x = -(cs % 24); x <= W; x += 24) { ctx.beginPath(); ctx.arc(x, cy + 6, 4, 0, Math.PI * 2); ctx.fill(); }
+  for (let x = -(cs % 130); x <= W + 20; x += 130) {
+    const k = Math.floor((x + cs) / 130);
+    if (k % 3 === 0) gear(x + 12, cy - 9, 9, time * 2, col('far', night));
+    else { ctx.fillStyle = col('far', night); ctx.fillRect(x, cy - 14, 22, 14); }
+  }
+  ctx.fillStyle = col('trees', night); ctx.fillRect(0, GROUND - 6, W, 6);
+}
+
 function drawObstacle(o, night) {
   if (FOREST_KINDS.has(o.kind)) { drawForestObstacle(o, night); return; }
   if (o.makai) { drawMakaiObstacle(o, night); return; }
+  if (o.factory) { drawFactoryObstacle(o, night); return; }
   const wood = mix('#b07a45', '#4a3a35', night), woodDark = mix('#7a4e2a', '#2e2428', night);
   switch (o.kind) {
     case 'hurdle': {
@@ -1899,6 +2181,7 @@ function resetRun() {
   G.forest = 'land'; G.forestT = 0; G.forestMix = 0; G.nextForest = settings.forestFirst;
   G.lions = 0; G.slides = 0; G.planks = 0; G.seaDone = 0;
   G.pressedItem = false; // この回でロケット・磁石・スロー時計を押したか
+  G.shield2 = false; G.magnetR = 260;
   G.spawnX = W + 300; // 最初の障害物まで少し余裕を持たせる
   G.nextPing = 100;
   Object.assign(p, { y: GROUND, vy: 0, onGround: true, jumps: 0, holding: false, holdT: 0, slideT: 0, jumpedAt: -1 });
@@ -1914,6 +2197,8 @@ function startRun(stageId = G.home) {
   if (G.stage === 'tutorial') return; // 遊んだ回数に数えない・アイテムも使わない・ボタンも出さない
   counts.plays++; saveCounts();
   if (counts.plays >= 50) award('play50');
+  if (stage().speedMul) G.speed = settings.startSpeed * stage().speedMul;
+  if (G.stage === 'factory') { G.kmText = '🤖 ロボットファクトリー、起動！'; G.kmT = 1.6; sfx.factory(); }
   if (G.stage === 'makai') {
     makaiPlays++; saveMakai();
     G.kmText = '👹 魔界へようこそ…'; G.kmT = 1.6;
@@ -1922,7 +2207,7 @@ function startRun(stageId = G.home) {
   }
   // バリアを持っていたら、自動で着ける
   let used = 0;
-  if (bag.shield > 0) { bag.shield--; G.shield = true; used++; }
+  if (bag.shield > 0) { bag.shield--; G.shield = true; G.shield2 = robotLv('guard') >= 5; used++; } // ガードン Lv5 は 2 回守る
   // ジャンプ靴と幸運の四つ葉も、持っていればその回だけ自動で使う
   if (bag.shoes > 0) { bag.shoes--; G.maxJumps = 3; used++; }
   if (bag.clover > 0) { bag.clover--; G.starMul = 2; used++; }
@@ -1936,7 +2221,7 @@ function startRun(stageId = G.home) {
 function useRocket() {
   if (G.state !== 'run' || bag.rocket <= 0 || G.rocketT > 0 || G.sea !== 'land') return; // 海の中と切りかわり中は使えない
   bag.rocket--; saveShop(); countItemUse(); G.pressedItem = true;
-  G.rocketT = settings.rocketTime;
+  G.rocketT = settings.rocketTime * robotBoost('jet');
   p.slideT = 0; p.onGround = false; p.vy = 0; p.jumps = 2; p.holding = false;
   sfx.rocket();
   award('rocket');
@@ -1955,21 +2240,22 @@ function endRocket() {
 function useMagnet() {
   if (G.state !== 'run' || bag.magnet <= 0 || G.magnetT > 0) return;
   bag.magnet--; saveShop(); countItemUse(); G.pressedItem = true;
-  G.magnetT = settings.magnetTime;
+  G.magnetT = settings.magnetTime * robotBoost('mag');
+  G.magnetR = 260 * robotBoost('mag'); // 吸い寄せる範囲も広がる
   sfx.magnet();
   updateHud();
 }
 function useSlow() {
   if (G.state !== 'run' || bag.slow <= 0 || G.slowT > 0) return;
   bag.slow--; saveShop(); countItemUse(); G.pressedItem = true;
-  G.slowT = settings.slowTime;
+  G.slowT = settings.slowTime * robotBoost('tick');
   sfx.slow();
   updateHud();
 }
 function useStar() {
   if (G.state !== 'run' || bag.star <= 0 || G.starT > 0) return;
   bag.star--; saveShop(); countItemUse(); G.pressedItem = true;
-  G.starT = settings.starTime;
+  G.starT = settings.starTime * robotBoost('kira');
   sfx.star();
   updateHud();
 }
@@ -2001,7 +2287,9 @@ function hit(o) {
   if (G.tut === 'practice') { tutMiss(o); return; } // 練習中は倒れずにやり直し
   if (G.starT > 0) { if (o) smash(o); return; } // 無敵スター：こわして走りぬける
   if (G.shield) {
-    G.shield = false; G.safeT = 1.0; G.shake = 0.2;
+    if (G.shield2) G.shield2 = false; // ガードン Lv5：1 回目はバリアが残る
+    else G.shield = false;
+    G.safeT = 1.0 * robotBoost('guard'); G.shake = 0.2;
     if (o) o.broken = true;
     sfx.shieldBreak();
     puff(PX + 30, p.y - 20, 14, 1.5);
@@ -2028,6 +2316,9 @@ function backToTitle() {
   G.lastStage = G.stage;
   if (G.stage === 'tutorial') {
     // チュートリアルの走りは記録しない
+  } else if (G.stage === 'factory') {
+    // 工場のハイスコアも別。ランキングには入れない
+    if (G.score > bestFactory) { bestFactory = G.score; saveBestFactory(); }
   } else if (G.stage === 'makai') {
     // 魔界のハイスコアは別。ランキングには入れない
     if (G.score > bestMakai) { bestMakai = G.score; saveMakai(); }
@@ -2192,6 +2483,11 @@ function step(dt) {
       if (G.missedStars === 0 && G.runStars > 0) unlockSecret('athlete', '🧗 アスレチックマン、登場！');
     }
   }
+  if (G.stage === 'factory' && !apart.open && G.score >= settings.apartScore) {
+    apart.open = true; saveApart();
+    G.kmText = '🏢 ロボットアパートが開いた！'; G.kmT = 2.6;
+    sfx.hero(); confetti(innerWidth / 2, innerHeight / 3, 80);
+  }
   if (G.score >= settings.captainScore && !G.pressedItem) unlockSecret('captain', '⭐ 星のキャプテン、参上！');
   if (G.safeT > 0) G.safeT -= dt;
   if (G.magnetT > 0) { G.magnetT -= dt; if (G.magnetT <= 0) updateHud(); }
@@ -2204,7 +2500,7 @@ function step(dt) {
       // 丸太は自分でも転がってくる
       o.x -= o.roll * G.slowMul * dt;
       o.ang -= ((G.speed * flow + o.roll * G.slowMul) / 16) * dt;
-      if (!o.heard && o.x < W) { o.heard = true; sfx.roll(); }
+      if (!o.heard && o.x < W) { o.heard = true; if (o.factory) sfx.whir(); else sfx.roll(); }
     } else if (o.kind === 'lion') {
       // ライオンも自分で走ってくる。来る前に「ガオー！」
       o.x -= o.roll * G.slowMul * dt;
@@ -2259,7 +2555,8 @@ function step(dt) {
       G.spawnX += o.w + gap;
       continue;
     }
-    const o = G.stage === 'makai' ? makeMakaiObstacle(G.spawnX, G.speed, G.score) : makeObstacle(G.spawnX, G.speed, G.score);
+    const o = G.stage === 'makai' ? makeMakaiObstacle(G.spawnX, G.speed, G.score)
+      : G.stage === 'factory' ? makeFactoryObstacle(G.spawnX, G.speed, G.score) : makeObstacle(G.spawnX, G.speed, G.score);
     G.obs.push(o);
     const gap = nextGap(G.speed, o);
     if (o.kind === 'tramp') placeHighStars(G.spawnX + o.w / 2);
@@ -2279,14 +2576,14 @@ function step(dt) {
     for (const s of G.stars) {
       if (s.taken) continue;
       const dxs = c.x - s.x, dys = c.y - s.y, d = Math.hypot(dxs, dys);
-      if (G.magnetT > 0 && d < 260 && s.x > c.x - 20) {
+      if (G.magnetT > 0 && d < G.magnetR && s.x > c.x - 20) {
         const pull = Math.min(d, 700 * dt);
         s.x += (dxs / d) * pull; s.y += (dys / d) * pull;
       }
       const reachY = p.slideT > 0 ? 18 : 32;
       if (Math.abs(s.x - c.x) < 22 && Math.abs(s.y - c.y) < reachY) {
         s.taken = true; s.t = 0;
-        addStars(1); sfx.coin();
+        addStars(Math.random() * 100 < robotLv('lucky') * settings.luckyChance ? 2 : 1); sfx.coin(); // 🍀 ラッキーがいると、たまに 2 個
       }
     }
     // 電子機器（磁石では吸い寄せない。絵が大きいぶん、少し広めに取れる）
@@ -2392,6 +2689,7 @@ function draw() {
     for (const o of G.obs) if (o.x < W + 40) drawSeaObstacle(o, night);
   } else {
     if (G.stage === 'makai') drawMakaiBackground(G.scroll, night, G.time);
+    else if (G.stage === 'factory') drawFactoryBackground(G.scroll, night, G.time);
     else drawBackground(G.scroll, night, G.time);
     if (G.forestMix > 0) drawForest(G.scroll, night, G.time, G.forestMix);
     const pits = G.obs.filter((o) => o.kind === 'pit');
@@ -2486,8 +2784,8 @@ function draw() {
     ctx.font = '700 12px "Hiragino Sans", sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,.8)';
     ctx.textBaseline = 'top';
-    const best = G.stage === 'makai' ? bestMakai : G.best;
-    ctx.fillText(`${G.stage === 'makai' ? '魔界の' : ''}ハイスコア ${Math.max(best, G.score)}`, 18, 50 - offsetY + Math.min(offsetY, 30));
+    const best = G.stage === 'makai' ? bestMakai : G.stage === 'factory' ? bestFactory : G.best;
+    ctx.fillText(`${G.stage === 'makai' ? '魔界の' : G.stage === 'factory' ? '工場の' : ''}ハイスコア ${Math.max(best, G.score)}`, 18, 50 - offsetY + Math.min(offsetY, 30));
   }
 
   // 「○ キロ！」
@@ -2533,7 +2831,16 @@ document.getElementById('subText').textContent = settings.subtitle;
 const makaiBtn = document.getElementById('makaiBtn');
 const homeBtn = document.getElementById('homeBtn');
 function demonLeft() { return Math.max(0, settings.demonPlays - makaiPlays); }
+const factoryBtn = document.getElementById('factoryBtn');
+const apartBtn = document.getElementById('apartBtn');
+const medalCount = () => MEDALS.filter((m) => medals[m.id]).length;
+const factoryOpen = () => medalCount() >= settings.factoryMedals;
 function updateHomeTexts() {
+  const fo = factoryOpen();
+  factoryBtn.classList.toggle('locked', !fo);
+  document.getElementById('factoryInfo').textContent = fo ? '' : `（🔒 メダル ${settings.factoryMedals} 個で・今 ${medalCount()} 個）`;
+  apartBtn.classList.toggle('locked', !apart.open);
+  document.getElementById('apartInfo').textContent = apart.open ? `（${apart.rooms.length}/${APART_ROOMS}）` : `（🔒 工場で ${settings.apartScore} 点）`;
   const owned = wardrobe.owned.includes('demon');
   document.getElementById('makaiInfo').textContent = owned ? '😈' : `（悪魔まで あと ${demonLeft()} 回）`;
   if (G.home === 'makai') {
@@ -2546,17 +2853,32 @@ function setHome(home) {
   G.home = home; G.stage = home; G.last = null;
   // 前のランの障害物・星・家電が、別のホーム画面の後ろに残って描かれないように片付ける
   G.obs = []; G.stars = []; G.gadgets = [];
-  const makai = home === 'makai';
+  const makai = home === 'makai', factory = home === 'factory', normal = !makai && !factory;
   titleEl.classList.toggle('makai', makai);
-  document.getElementById('titleText').textContent = makai ? '魔界アスレチック' : settings.title;
-  document.getElementById('subText').textContent = settings.subtitle; // 魔界の時は updateHomeTexts で書きかえる
-  rankBtn.classList.toggle('hidden', makai);   // ランキングは現世だけ
-  makaiBtn.classList.toggle('hidden', makai);
-  homeBtn.classList.toggle('hidden', !makai);
+  titleEl.classList.toggle('factory', factory);
+  document.getElementById('titleText').textContent = makai ? '魔界アスレチック' : factory ? 'ロボットファクトリー' : settings.title;
+  document.getElementById('subText').textContent = factory ? '未来のロボット工場。向かってくるロボットや材料をよけて走りぬけろ！' : settings.subtitle; // 魔界の時は updateHomeTexts で書きかえる
+  rankBtn.classList.toggle('hidden', !normal);   // ランキングは現世だけ
+  makaiBtn.classList.toggle('hidden', !normal);
+  factoryBtn.classList.toggle('hidden', !normal);
+  apartBtn.classList.toggle('hidden', makai);    // アパートは現世と工場のホームにある
+  homeBtn.classList.toggle('hidden', normal);
   G.titleLock = 0.3;
   showTitle();
 }
-guard(makaiBtn); guard(homeBtn);
+guard(makaiBtn); guard(homeBtn); guard(factoryBtn); guard(apartBtn);
+// まだ行けない時は、ボタンがぶるっとふるえる
+function nopeShake(btn) { sfx.nope(); btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake'); }
+factoryBtn.addEventListener('click', () => {
+  audioStart();
+  if (!factoryOpen()) { nopeShake(factoryBtn); return; }
+  sfx.factory(); setHome('factory');
+});
+apartBtn.addEventListener('click', () => {
+  audioStart();
+  if (!apart.open) { nopeShake(apartBtn); return; }
+  openApart();
+});
 makaiBtn.addEventListener('click', () => { audioStart(); sfx.makai(); setHome('makai'); });
 homeBtn.addEventListener('click', () => { audioStart(); sfx.morning(); setHome('normal'); });
 document.getElementById('startText').textContent = settings.startText;
@@ -2565,8 +2887,8 @@ document.title = settings.title;
 function showTitle() {
   const got = G.last !== null && G.runStars > 0 ? `（★ ${G.runStars} 個ゲット）` : '';
   document.getElementById('lastScore').textContent = G.last === null ? '' : `今回 ${G.last}${got}`;
-  document.getElementById('bestScore').textContent = String(G.home === 'makai' ? bestMakai : G.best);
-  document.getElementById('bestLabel').textContent = G.home === 'makai' ? '魔界のハイスコア' : 'ハイスコア';
+  document.getElementById('bestScore').textContent = String(G.home === 'makai' ? bestMakai : G.home === 'factory' ? bestFactory : G.best);
+  document.getElementById('bestLabel').textContent = G.home === 'makai' ? '魔界のハイスコア' : G.home === 'factory' ? '工場のハイスコア' : 'ハイスコア';
   updateHomeTexts();
   updateShopTexts();
   titleEl.classList.remove('hidden');
@@ -2826,7 +3148,7 @@ const rankName = document.getElementById('rankName');
 let pendingScore = 0;
 
 function panelOpen() {
-  return shopOpen || tutGuiding() || ['rankIn', 'ranking', 'medals'].some((id) => !document.getElementById(id).classList.contains('hidden'));
+  return shopOpen || tutGuiding() || ['rankIn', 'ranking', 'medals', 'apart'].some((id) => !document.getElementById(id).classList.contains('hidden'));
 }
 
 function openRankIn(place, score) {
@@ -2947,6 +3269,131 @@ guard(medalBtn); guard(medalsEl);
 medalsEl.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true }); // メダルの一覧は指でスクロールできる
 medalBtn.addEventListener('click', openMedals);
 document.getElementById('medalBack').addEventListener('click', closeMedals);
+
+// ================= ロボットアパート =================
+// 工場で 15000 点を取ると開く。星でロボットを買って住ませる（最大 5 体）。住んでいるロボットがアイテムを強くする
+const ROBOTS = [
+  { id: 'jet', icon: '🚀', name: 'ジェットくん', color: '#ff7b54', text: 'ロケットで飛ぶ時間がのびる' },
+  { id: 'mag', icon: '🧲', name: 'マグボ', color: '#e63946', text: '磁石の時間がのびて、吸い寄せる範囲も広がる' },
+  { id: 'tick', icon: '⏱️', name: 'チクタク', color: '#4cc9f0', text: 'スロー時計の時間がのびる' },
+  { id: 'kira', icon: '⭐', name: 'キラリン', color: '#ffd23f', text: '無敵スターの時間がのびる' },
+  { id: 'guard', icon: '🛡️', name: 'ガードン', color: '#7ef08a', text: 'バリアが割れた後に守られる時間がのびる。Lv5 でバリアが 2 回守る' },
+  { id: 'lucky', icon: '🍀', name: 'ラッキー', color: '#a0e060', text: '星を取った時、たまに 2 個になる' },
+];
+const apartEl = document.getElementById('apart');
+const apartView = document.getElementById('apartView');
+const apartCtx = apartView.getContext('2d');
+const robotCardsEl = document.getElementById('robotCards');
+const apartMsg = document.getElementById('apartMsg');
+let apartOpen = false;
+const robotEffect = (r, lv) => (r.id === 'lucky' ? `星 2 個の確率 ${lv * settings.luckyChance}%` : `効果 +${lv * settings.robotPower}%`);
+for (const r of ROBOTS) {
+  const card = document.createElement('div');
+  card.className = 'rcard';
+  card.innerHTML = '<div class="icon"></div><div class="rname"></div><div class="rlv"></div><div class="rtext"></div><div class="rbtns"><button class="main"></button><button class="move">引っこし</button></div>';
+  card.querySelector('.icon').textContent = r.icon;
+  card.querySelector('.rname').textContent = r.name;
+  card.querySelector('.rtext').textContent = r.text;
+  card.querySelector('.main').addEventListener('click', () => robotMain(r));
+  card.querySelector('.move').addEventListener('click', (e) => robotMove(r, e.currentTarget));
+  r.card = card;
+  robotCardsEl.appendChild(card);
+}
+function robotPriceFor(lv) { return lv === 0 ? settings.robotPrice : settings.upgradePrices[lv - 1]; }
+function robotMain(r) {
+  const lv = robotLv(r.id);
+  if (lv >= 5) return;
+  if (lv === 0 && apart.rooms.length >= APART_ROOMS) { apartMsg.textContent = '部屋がいっぱい！だれかに引っこしてもらおう'; sfx.nope(); return; }
+  const price = robotPriceFor(lv);
+  if (wallet < price) { apartMsg.textContent = `星が ${price - wallet} 個たりないよ`; sfx.nope(); return; }
+  wallet -= price; saveShop();
+  if (lv === 0) { apart.rooms.push({ id: r.id, lv: 1 }); apartMsg.textContent = `${r.name} が引っこしてきた！`; sfx.buy(); }
+  else { apart.rooms.find((x) => x.id === r.id).lv++; apartMsg.textContent = `${r.name} が Lv${lv + 1} になった！`; sfx.km(); }
+  saveApart();
+  updateApart(); updateShopTexts();
+}
+// 引っこし：まちがえて押さないように、2 回押す
+function robotMove(r, btn) {
+  if (btn.dataset.sure !== '1') {
+    btn.dataset.sure = '1'; btn.textContent = '本当に？（星は戻らない）';
+    setTimeout(() => { btn.dataset.sure = ''; btn.textContent = '引っこし'; }, 2500);
+    return;
+  }
+  apart.rooms = apart.rooms.filter((x) => x.id !== r.id);
+  saveApart();
+  btn.dataset.sure = ''; btn.textContent = '引っこし';
+  apartMsg.textContent = `${r.name} が引っこしていった。またね！`;
+  sfx.swoosh();
+  updateApart();
+}
+function updateApart() {
+  document.getElementById('apartStars').textContent = String(wallet);
+  document.getElementById('apartRooms').textContent = String(apart.rooms.length);
+  for (const r of ROBOTS) {
+    const lv = robotLv(r.id), main = r.card.querySelector('.main');
+    r.card.classList.toggle('home', lv > 0);
+    r.card.querySelector('.rlv').textContent = lv ? `Lv${lv} ${'★'.repeat(lv)}　${robotEffect(r, lv)}` : '';
+    main.textContent = lv >= 5 ? '最大 Lv5' : lv ? `⬆ Lv${lv + 1}へ ★${robotPriceFor(lv)}` : `★${settings.robotPrice} で住ませる`;
+    main.classList.toggle('off', lv >= 5 || wallet < robotPriceFor(lv) || (lv === 0 && apart.rooms.length >= APART_ROOMS));
+    r.card.querySelector('.move').style.display = lv ? '' : 'none';
+  }
+}
+function openApart() { apartOpen = true; apartMsg.textContent = ''; updateApart(); apartEl.classList.remove('hidden'); }
+function closeApart() { apartOpen = false; apartEl.classList.add('hidden'); G.titleLock = 0.3; updateHomeTexts(); updateShopTexts(); }
+guard(apartEl);
+apartEl.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true }); // カードの一覧は指でスクロールできる
+document.getElementById('apartBack').addEventListener('click', closeApart);
+
+// アパートの絵（パネルを開いている時だけ描く）
+function drawApart(time) {
+  const c = apartCtx;
+  c.setTransform(2, 0, 0, 2, 0, 0); // 600×200 の大きさで描く
+  const sky = c.createLinearGradient(0, 0, 0, 200);
+  sky.addColorStop(0, '#0b1a33'); sky.addColorStop(1, '#2a3f66');
+  c.fillStyle = sky; c.fillRect(0, 0, 600, 200);
+  // 建物と看板
+  c.fillStyle = '#3a4a6a'; c.fillRect(14, 34, 572, 160);
+  c.fillStyle = '#26324a'; c.fillRect(8, 28, 584, 10);
+  c.fillStyle = '#7ef0ff'; c.font = '900 15px "Hiragino Sans", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('🏢 ロボットアパート', 300, 15);
+  const rw = 104, gap = 8, x0 = (600 - (rw * 5 + gap * 4)) / 2;
+  for (let i = 0; i < APART_ROOMS; i++) {
+    const x = x0 + i * (rw + gap), y = 48, h = 136;
+    const room = apart.rooms[i];
+    c.fillStyle = room ? '#fff3cf' : '#1c2438'; c.fillRect(x, y, rw, h);   // 明かりのついた部屋 / 暗いあき部屋
+    c.fillStyle = room ? '#e0c98f' : '#141a2a'; c.fillRect(x, y + h - 20, rw, 20); // 床
+    c.strokeStyle = '#5a6a8a'; c.lineWidth = 4; c.strokeRect(x, y, rw, h);
+    c.fillStyle = '#ffffff'; c.font = '700 10px "Hiragino Sans", sans-serif';
+    c.fillStyle = room ? '#8a7040' : '#5a6a8a'; c.fillText(`${i + 1} 号室`, x + rw / 2, y + 10);
+    if (!room) { c.fillStyle = '#5a6a8a'; c.font = '700 13px "Hiragino Sans", sans-serif'; c.fillText('あき部屋', x + rw / 2, y + h / 2); continue; }
+    const r = ROBOTS.find((q) => q.id === room.id);
+    if (r) miniRobot(c, x + rw / 2, y + h - 22, r, room.lv, time + i * 1.3);
+  }
+}
+function miniRobot(c, cx, floor, r, lv, t) {
+  const bob = Math.sin(t * 2.4) * 4, y = floor - 8 + bob;
+  c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(cx, floor, 18 - bob, 4, 0, 0, Math.PI * 2); c.fill();
+  // 体と頭
+  c.fillStyle = r.color;
+  c.beginPath(); c.roundRect(cx - 18, y - 40, 36, 30, 8); c.fill();
+  c.beginPath(); c.roundRect(cx - 14, y - 66, 28, 24, 7); c.fill();
+  c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(cx - 18, y - 20, 36, 4);
+  // 顔：まばたき
+  c.fillStyle = '#1b2440'; c.beginPath(); c.roundRect(cx - 11, y - 62, 22, 14, 5); c.fill();
+  const blink = (t % 3.2) < 0.12;
+  c.fillStyle = '#7ef0ff';
+  if (blink) { c.fillRect(cx - 8, y - 55, 6, 2); c.fillRect(cx + 2, y - 55, 6, 2); }
+  else { c.beginPath(); c.arc(cx - 5, y - 55, 3, 0, Math.PI * 2); c.arc(cx + 5, y - 55, 3, 0, Math.PI * 2); c.fill(); }
+  // アンテナ
+  c.strokeStyle = '#5a6a8a'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, y - 66); c.lineTo(cx, y - 74); c.stroke();
+  c.fillStyle = Math.sin(t * 5) > 0 ? '#ff5a5a' : '#ffd23f'; c.beginPath(); c.arc(cx, y - 76, 3, 0, Math.PI * 2); c.fill();
+  // 足と胸のマーク
+  c.fillStyle = '#5a6a8a'; c.fillRect(cx - 12, y - 10, 8, 10); c.fillRect(cx + 4, y - 10, 8, 10);
+  c.font = '15px sans-serif'; c.fillText(r.icon, cx, y - 26);
+  // レベルの星
+  c.fillStyle = '#b06a00'; c.font = '900 12px "Hiragino Sans", sans-serif';
+  c.fillText('★'.repeat(lv), cx, floor + 11);
+}
 
 // ================= チュートリアル =================
 // ホームの「📖 チュートリアル」から何回でも見られる。走りの記録・メダル・持ち物には触らない
@@ -3205,6 +3652,7 @@ function loop(now) {
   if (G.state === 'title') {
     if (!titleEl.classList.contains('hidden')) drawPreview(titlePreview, wardrobe.wear, G.time);
     if (shopOpen && shopTab === 'skins') for (const pv of previews) drawPreview(pv.cv, pv.id, G.time + pv.seed);
+    if (apartOpen) drawApart(G.time);
   }
   requestAnimationFrame(loop);
 }
@@ -3219,4 +3667,6 @@ window.run = {
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
   startTutorial, setTutStep, endTutorial,
+  apart, robotLv, robotBoost, openApart, closeApart, makeFactoryObstacle, setHome, ROBOTS,
+  get bestFactory() { return bestFactory; },
 };
