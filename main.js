@@ -110,7 +110,7 @@ function countItemUse(n = 1) {
 }
 // ひみつのスキンが現れる（帯・ファンファーレ・紙吹雪）
 function unlockSecret(id, text) {
-  if (wardrobe.owned.includes(id)) return;
+  if (G.stage === 'tutorial' || wardrobe.owned.includes(id)) return; // チュートリアルの走りでは現れない
   wardrobe.owned.push(id);
   saveWardrobe();
   G.kmText = text; G.kmT = 2.2;
@@ -1877,6 +1877,14 @@ const G = {
   // メダル用に、この回で数えるもの
   lions: 0, slides: 0, planks: 0, seaDone: 0,
   pressedItem: false, // この回でロケット・磁石・スロー時計を押したか（星のキャプテン用）
+  // チュートリアルの段階：null（していない）/ tap / practice（ジャンプとスライディングの練習）/ free（自由に走る）
+  //   / shop / items / skins / back / best / makai（ここからはホーム画面とお店の案内）
+  tut: null,
+  tutQueue: [],    // 練習でこれから来る障害物の種類
+  tutObs: null,    // 今来ている練習の障害物
+  tutWait: 0,      // 次の練習の障害物を出すまでの間
+  tutDone: { hurdle: 0, board: 0 }, // できた回数
+  tutText: '', tutTextT: 0, tutGood: true, // 「オーケー！」「おしい！」の文字
 };
 
 function resetRun() {
@@ -1903,6 +1911,7 @@ function startRun(stageId = G.home) {
   resetRun();
   G.state = 'run';
   titleEl.classList.add('hidden');
+  if (G.stage === 'tutorial') return; // 遊んだ回数に数えない・アイテムも使わない・ボタンも出さない
   counts.plays++; saveCounts();
   if (counts.plays >= 50) award('play50');
   if (G.stage === 'makai') {
@@ -1989,6 +1998,7 @@ function smash(o, sound = true) {
 
 // ぶつかった時：バリアがあれば助かる
 function hit(o) {
+  if (G.tut === 'practice') { tutMiss(o); return; } // 練習中は倒れずにやり直し
   if (G.starT > 0) { if (o) smash(o); return; } // 無敵スター：こわして走りぬける
   if (G.shield) {
     G.shield = false; G.safeT = 1.0; G.shake = 0.2;
@@ -2016,7 +2026,9 @@ function backToTitle() {
   hudEl.classList.add('hidden');
   G.last = G.score;
   G.lastStage = G.stage;
-  if (G.stage === 'makai') {
+  if (G.stage === 'tutorial') {
+    // チュートリアルの走りは記録しない
+  } else if (G.stage === 'makai') {
     // 魔界のハイスコアは別。ランキングには入れない
     if (G.score > bestMakai) { bestMakai = G.score; saveMakai(); }
   } else if (G.score > G.best) { G.best = G.score; saveBest(G.best); }
@@ -2027,11 +2039,13 @@ function backToTitle() {
   showTitle();
   const place = ranked ? rankPlace(G.score) : 0;
   if (place) openRankIn(place, G.score);
+  if (G.tut === 'free') setTutStep('shop'); // 次はお店の案内
 }
 
 // ================= 操作 =================
 function jump() {
   if (G.state !== 'run' || G.rocketT > 0) return;
+  if (G.tut === 'tap') { G.tut = 'practice'; G.tutWait = 0.5; } // 「画面をタップしよう！」ができた
   if (G.inWater) { swimStroke(); return; }
   if (p.onGround) {
     p.vy = -settings.jumpPower;
@@ -2049,12 +2063,13 @@ function jump() {
   }
 }
 function countJump() {
+  if (G.stage === 'tutorial') return;
   counts.jumps++; saveCounts();
   if (counts.jumps >= 1000) award('jump1000');
 }
 function release() { p.holding = false; }
 function slide() {
-  if (G.state !== 'run' || G.rocketT > 0) return;
+  if (G.state !== 'run' || G.rocketT > 0 || G.tut === 'tap') return;
   if (G.inWater) { if (!p.onGround) { p.vy = Math.max(p.vy, 420); p.stroke = 0; } return; } // 海の中ではすっと潜る
   // ジャンプした直後（0.2 秒以内）に下へスワイプしたら、ジャンプを取り消してスライディング
   if (!p.onGround && G.time - p.jumpedAt < 0.2 && p.jumps === 1 && GROUND - p.y < 40) {
@@ -2099,12 +2114,17 @@ window.addEventListener('keydown', (e) => {
   if (G.state === 'title' && ['Space', 'Enter', 'ArrowUp'].includes(e.code)) { if (G.titleLock <= 0 && !panelOpen()) startRun(); return; }
   if (e.code === 'Space' || e.code === 'ArrowUp') jump();
   if (e.code === 'ArrowDown') slide();
+  if (G.stage === 'tutorial') return; // チュートリアルの走りでは、持っているアイテムを使わない
   if (e.code === 'KeyR') useRocket();
   if (e.code === 'KeyM') useMagnet();
   if (e.code === 'KeyS') useSlow();
 });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'ArrowUp') release(); });
-window.addEventListener('mousedown', () => { if (G.state === 'title' && G.titleLock <= 0 && !panelOpen()) startRun(); });
+window.addEventListener('mousedown', (e) => {
+  if (G.state === 'title') { if (G.titleLock <= 0 && !panelOpen()) startRun(); return; }
+  if (e.button === 0) jump(); // マウスのクリックでもジャンプ（スマホのタップは touchstart の方で動く）
+});
+window.addEventListener('mouseup', release);
 
 // お店のボタンやアイテムのボタンを押した時は、ジャンプやスタートにしない
 function guard(el) {
@@ -2135,9 +2155,11 @@ function step(dt) {
     return;
   }
   if (G.state !== 'run') { G.scroll += 60 * dt; return; } // タイトル画面では背景だけゆっくり流す
+  if (G.tutTextT > 0) G.tutTextT -= dt;
+  if (G.tut === 'tap') return; // 「画面をタップしよう！」の間は止まって待つ
 
-  // 速くなる
-  G.speed = Math.min(settings.maxSpeed, G.speed + settings.speedUp * dt);
+  // 速くなる（チュートリアルの練習中は最初の速さのまま）
+  if (G.tut !== 'practice') G.speed = Math.min(settings.maxSpeed, G.speed + settings.speedUp * dt);
   const boostTo = G.rocketT > 0 ? settings.rocketBoost : 1;
   G.boost += (boostTo - G.boost) * Math.min(1, dt * 4);
   // スロー時計：流れる速さが半分になる（なめらかに変わる）
@@ -2219,7 +2241,8 @@ function step(dt) {
   if (G.state !== 'run') return;
   // 予告や切りかわりの間は、新しい障害物を出さない
   if ((G.sea !== 'land' && G.sea !== 'sea') || (G.forest !== 'land' && G.forest !== 'forest')) G.spawnX = Math.max(G.spawnX, W + 80);
-  while (G.spawnX < W + 80) {
+  if (G.tut === 'practice') stepTutPractice(dt);
+  else while (G.spawnX < W + 80) {
     if (G.inWater) {
       const o = makeSeaObstacle(G.spawnX, G.speed, G.score);
       G.obs.push(o);
@@ -2482,6 +2505,8 @@ function draw() {
     ctx.fillStyle = '#7ef0ff'; ctx.fillText(G.kmText, 0, 0);
     ctx.restore();
   }
+
+  if (G.tut && G.state === 'run') drawTutorial();
 
   // 死んだ時の文字
   if (G.state === 'dead') {
@@ -2762,8 +2787,14 @@ function updateShopTexts() {
   document.getElementById('medalCount').textContent = `${got}/${MEDALS.length}`;
 }
 
-function openShop() { audioStart(); shopOpen = true; setTab(shopTab); updateShopTexts(); shopEl.classList.remove('hidden'); }
-function closeShop() { shopOpen = false; shopEl.classList.add('hidden'); G.titleLock = 0.3; updateShopTexts(); }
+function openShop() {
+  audioStart(); shopOpen = true; setTab(shopTab); updateShopTexts(); shopEl.classList.remove('hidden');
+  if (G.tut === 'shop') { setTab('items'); setTutStep('items'); }
+}
+function closeShop() {
+  shopOpen = false; shopEl.classList.add('hidden'); G.titleLock = 0.3; updateShopTexts();
+  if (G.tut === 'back') setTutStep('best');
+}
 const shopBtn = document.getElementById('shopBtn');
 guard(shopBtn); guard(shopEl);
 shopBtn.addEventListener('click', openShop);
@@ -2795,7 +2826,7 @@ const rankName = document.getElementById('rankName');
 let pendingScore = 0;
 
 function panelOpen() {
-  return shopOpen || ['rankIn', 'ranking', 'medals'].some((id) => !document.getElementById(id).classList.contains('hidden'));
+  return shopOpen || tutGuiding() || ['rankIn', 'ranking', 'medals'].some((id) => !document.getElementById(id).classList.contains('hidden'));
 }
 
 function openRankIn(place, score) {
@@ -2864,7 +2895,7 @@ let toastBusy = false;
 
 // メダルを取る（もう持っていたら何もしない）
 function award(id) {
-  if (medals[id]) return;
+  if (medals[id] || G.stage === 'tutorial') return; // チュートリアルの走りではメダルを取らない
   const m = MEDALS.find((x) => x.id === id);
   if (!m) return;
   medals[id] = Date.now();
@@ -2916,6 +2947,188 @@ guard(medalBtn); guard(medalsEl);
 medalsEl.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true }); // メダルの一覧は指でスクロールできる
 medalBtn.addEventListener('click', openMedals);
 document.getElementById('medalBack').addEventListener('click', closeMedals);
+
+// ================= チュートリアル =================
+// ホームの「📖 チュートリアル」から何回でも見られる。走りの記録・メダル・持ち物には触らない
+// 流れ：tap（画面をタップ）→ practice（ジャンプ 3 回・スライディング 3 回）→ free（自由に走って倒れる）
+//      → shop → items → skins → back（お店の案内）→ best → makai（ホームの締め）
+const TUT_PRACTICE = ['hurdle', 'hurdle', 'hurdle', 'board', 'board', 'board'];
+const tutLayer = document.getElementById('tutLayer');
+const tutHole = document.getElementById('tutHole');
+const tutBubble = document.getElementById('tutBubble');
+const tutMsg = document.getElementById('tutMsg');
+const tutNext = document.getElementById('tutNext');
+const tutBtn = document.getElementById('tutBtn');
+
+function startTutorial() {
+  audioStart();
+  if (G.home !== 'normal') setHome('normal'); // 魔界のホームから押した時は、現世で始める
+  tutLayer.classList.add('hidden');
+  Object.assign(G, { tut: 'tap', tutQueue: [...TUT_PRACTICE], tutObs: null, tutWait: 0, tutDone: { hurdle: 0, board: 0 }, tutTextT: 0 });
+  startRun('tutorial');
+}
+function tutSay(text, good, t = 1.2) {
+  G.tutText = text; G.tutGood = good; G.tutTextT = t;
+}
+
+// 練習の障害物を 1 つずつ出す。越えたら「オーケー！」
+function stepTutPractice(dt) {
+  const o = G.tutObs;
+  if (o) {
+    if (!o.broken && o.x + o.w < PX - 4) {
+      G.tutDone[o.kind]++;
+      G.tutObs = null; G.tutWait = 0.8;
+      tutSay('オーケー！', true);
+      sfx.km();
+    }
+    return;
+  }
+  if (G.tutWait > 0) { G.tutWait -= dt; return; }
+  if (!G.tutQueue.length) {
+    // 練習おわり → ここからは普通の障害物で、自由に走る
+    G.tut = 'free';
+    G.dist = 0; G.bonus = 0; G.score = 0; G.nextPing = 100; G.nextKm = 1000;
+    G.spawnX = W + 260;
+    tutSay('オーケー！じゆうに走ってみよう！', true, 2.4);
+    sfx.hero();
+    confetti(innerWidth / 2, innerHeight / 3, 50);
+    return;
+  }
+  const kind = G.tutQueue.shift();
+  const no = { kind, x: W + 40, w: kind === 'hurdle' ? 26 : 40, tut: true };
+  G.obs.push(no);
+  G.tutObs = no;
+}
+// 練習中にぶつかった：倒れずに、同じ障害物をもう一回
+function tutMiss(o) {
+  if (o) { o.broken = true; puff(o.x + o.w / 2, GROUND - 20, 10, 1.5); }
+  if (G.tutObs) { G.tutQueue.unshift(G.tutObs.kind); G.tutObs = null; }
+  G.safeT = 0.6; G.shake = 0.15; G.tutWait = 1.0;
+  tutSay('おしい！もう一回！', false);
+  sfx.shieldBreak();
+}
+
+// 矢印（上向き / 下向き）
+function tutArrow(x, y, up, alpha, s) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, up ? s : -s);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(0, -15); ctx.lineTo(15, 2); ctx.lineTo(6, 2); ctx.lineTo(6, 14); ctx.lineTo(-6, 14); ctx.lineTo(-6, 2); ctx.lineTo(-15, 2);
+  ctx.closePath();
+  ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = '#7a3a00'; ctx.stroke();
+  ctx.fillStyle = '#ffe066'; ctx.fill();
+  ctx.restore();
+}
+function tutLabel(text, y, size, color) {
+  const fit = Math.min(size, (W * 0.92) / [...text].length);
+  ctx.font = `900 ${fit}px "Hiragino Sans", sans-serif`;
+  ctx.lineWidth = Math.max(4, fit / 5); ctx.strokeStyle = 'rgba(30,20,60,.75)';
+  ctx.strokeText(text, W / 2, y);
+  ctx.fillStyle = color; ctx.fillText(text, W / 2, y);
+}
+function drawTutorial() {
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  if (G.tut === 'tap') {
+    tutLabel('画面をタップしよう！', 100, 34, '#ffe066');
+    tutLabel('（パソコンは クリックか スペースキー）', 134, 14, '#ffffff');
+    // タップの波紋と指
+    const r = (G.time * 1.4) % 1;
+    ctx.globalAlpha = 1 - r; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(W / 2, 176, 8 + r * 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.font = '46px sans-serif';
+    ctx.fillText('👆', W / 2 + 4, 206 + Math.abs(Math.sin(G.time * 4)) * 12);
+  } else if (G.tut === 'practice') {
+    const o = G.tutObs;
+    const up = o ? o.kind === 'hurdle' : G.tutQueue[0] !== 'board';
+    tutLabel(up ? `ジャンプの練習　${G.tutDone.hurdle}/3` : `スライディングの練習　${G.tutDone.board}/3`, 40, 18, '#ffffff');
+    if (o && o.x - PX < 440 && o.x + o.w > PX - 10) {
+      tutLabel(up ? 'タップでジャンプ！' : '下にスワイプでスライディング！', 72, 28, '#ffe066');
+      tutLabel(up ? '（パソコンは クリックか スペースキー）' : '（パソコンは ↓ キー）', 100, 13, '#ffffff');
+      // 矢印 3 つ。上向きは下から順に、下向きは上から順に、ぴょこっと光る
+      for (let i = 0; i < 3; i++) {
+        const k = up ? i : 2 - i;
+        const lit = Math.max(0, 1 - Math.abs(((G.time * 3) % 3.6) - k * 1.0));
+        const y = GROUND - 92 - i * 30 - (up ? lit * 6 : -lit * 6);
+        tutArrow(PX + 13, y, up, 0.45 + lit * 0.55, 1 + lit * 0.25);
+      }
+    }
+  }
+  // 「オーケー！」「おしい！」
+  if (G.tutTextT > 0) {
+    const t = 1 - G.tutTextT;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, G.tutTextT * 3);
+    ctx.translate(W / 2, 150);
+    const sc = t < 0.12 ? 0.5 + t * 4.2 : 1;
+    ctx.scale(sc, sc);
+    ctx.translate(-W / 2, -150);
+    tutLabel(G.tutText, 150, 44, G.tutGood ? '#7ef08a' : '#ffb347');
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ---- ホーム画面とお店の案内（周りを暗くして、黄色の枠で囲む） ----
+const TUT_GUIDE = {
+  shop: { el: () => shopBtn, tap: true, text: 'お店を開いてみよう！' },
+  items: { el: () => cardsEl, next: 'つぎへ',
+    text: '🎒 <b>アイテム</b>：集めた星で買えるよ。<br>🚀 などは、走っている時に右下のボタンで使う。<br>🛡️ 👟 🍀 は、スタートした時に自動で使うよ' },
+  skins: { el: () => skinCardsEl, next: 'つぎへ',
+    text: '👕 <b>着替え</b>：星で服が買えるよ。見た目が変わる！<br>？？？ はひみつのスキン。探してみてね' },
+  back: { el: () => document.getElementById('shopBack'), tap: true, text: 'ホームに戻ろう！' },
+  best: { el: () => document.querySelector('#title .scores'), next: 'つぎへ', text: 'ハイスコアを目指そう！🏃' },
+  makai: { el: () => makaiBtn, next: 'おわり', text: '魔界に挑戦してみてね！👹' },
+};
+function tutGuiding() { return !!TUT_GUIDE[G.tut]; }
+function setTutStep(step) {
+  G.tut = step;
+  const g = TUT_GUIDE[step];
+  tutMsg.innerHTML = g.text; // 中身はここで書いた決まった文だけ
+  tutNext.textContent = g.next || '';
+  tutNext.classList.toggle('hidden', !g.next);
+  tutLayer.classList.remove('hidden');
+  placeTut();
+  setTimeout(placeTut, 80); // お店を開いた直後などは、並びが決まってから合わせ直す
+}
+// 黄色の枠を囲む物に合わせて、吹き出しをその上か下に置く
+function placeTut() {
+  if (!tutGuiding()) return;
+  const r = TUT_GUIDE[G.tut].el().getBoundingClientRect();
+  const pad = 8;
+  Object.assign(tutHole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+  const bh = tutBubble.offsetHeight, vh = innerHeight, gap = pad + 14;
+  const below = r.top + r.height / 2 < vh / 2;
+  let top = below ? r.bottom + gap : r.top - gap - bh;
+  if (below && top + bh > vh - 6) top = Math.max(6, r.top - gap - bh);    // 下に入らなければ上へ
+  if (!below && top < 6) top = Math.min(vh - bh - 6, r.bottom + gap);      // 上に入らなければ下へ
+  tutBubble.style.top = `${clamp(top, 6, Math.max(6, vh - bh - 6))}px`;
+}
+function endTutorial(finished) {
+  G.tut = null;
+  tutLayer.classList.add('hidden');
+  G.titleLock = 0.4;
+  if (finished) { sfx.km(); confetti(innerWidth / 2, innerHeight / 3, 60); }
+}
+guard(tutLayer); guard(tutBtn);
+tutBtn.addEventListener('click', startTutorial);
+// 案内の間は、枠の中（お店のボタン・戻るボタン）だけ押せる
+tutLayer.addEventListener('click', (e) => {
+  const g = TUT_GUIDE[G.tut];
+  if (!g || !g.tap || tutBubble.contains(e.target)) return;
+  const r = g.el().getBoundingClientRect();
+  if (e.clientX >= r.left - 8 && e.clientX <= r.right + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8) g.el().click();
+});
+tutNext.addEventListener('click', () => {
+  if (G.tut === 'items') { setTab('skins'); setTutStep('skins'); }
+  else if (G.tut === 'skins') setTutStep('back');
+  else if (G.tut === 'best') setTutStep('makai');
+  else if (G.tut === 'makai') endTutorial(true);
+});
+document.getElementById('tutQuit').addEventListener('click', () => endTutorial(false));
+window.addEventListener('resize', placeTut);
 
 // ================= 紙吹雪（画面のいちばん上のキャンバス） =================
 const fx = document.getElementById('fx');
@@ -3005,4 +3218,5 @@ window.run = {
   useSlow, forceSea: () => { G.nextSea = G.score; }, forceForest: () => { G.nextForest = G.score; }, makeForestObstacle, counts, makeSeaObstacle, nextSeaGap, seaHitShapes, SKINS, wardrobe, pickSkin, setTab, MEDALS, medals, award, openMedals, closeMedals, hammerHead, hitHammer, playerBox, drawPreview,
   get wallet() { return wallet; }, set wallet(v) { wallet = v; saveShop(); updateShopTexts(); },
   get state() { return G.state; }, get speed() { return G.speed; }, get score() { return G.score; },
+  startTutorial, setTutStep, endTutorial,
 };

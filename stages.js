@@ -27,6 +27,16 @@ export const STAGES = {
     },
   },
 
+  // チュートリアル（ホームの「📖 チュートリアル」から。見た目は現世と同じ・記録には入れない）
+  tutorial: {
+    name: 'チュートリアル',
+    sea: false,
+    forest: false,
+    gadgets: false,
+    ranking: false,
+    pal: null,       // 下で現世と同じ色にする
+  },
+
   // 魔界（赤黒い空・溶岩・骨やドクロの障害物）
   makai: {
     name: '魔界',
@@ -48,3 +58,4 @@ export const STAGES = {
     },
   },
 };
+STAGES.tutorial.pal = STAGES.normal.pal;

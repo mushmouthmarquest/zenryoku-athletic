@@ -219,6 +219,34 @@
       .medal { width: 32px; height: 32px; font-size: 17px; }
       .itemBtn { width: 52px; height: 52px; font-size: 24px; }
     }
+    /* チュートリアル */
+    #title .rankBtn.tutBtn { background: linear-gradient(#5fd38a, #23955a); box-shadow: 0 4px 0 #0f5a32, 0 8px 16px rgba(0,0,0,.35); }
+    #tutLayer { position: fixed; inset: 0; z-index: 40; }
+    #tutLayer.hidden { display: none; }
+    #tutLayer.dark { background: rgba(0, 0, 0, .65); }
+    #tutHole {
+      position: fixed; border: 4px solid #ffe066; border-radius: 18px; pointer-events: none;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, .65), 0 0 22px 6px rgba(255, 224, 102, .8);
+      transition: left .3s, top .3s, width .3s, height .3s; animation: tutGlow 1s infinite alternate;
+    }
+    #tutHole.hidden { display: none; }
+    @keyframes tutGlow { to { border-color: #fff6b0; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .65), 0 0 34px 12px rgba(255, 224, 102, .95); } }
+    #tutBubble {
+      position: fixed; left: 50%; transform: translateX(-50%); width: min(88vw, 460px); box-sizing: border-box;
+      background: #fffbe6; color: #3a2400; border: 4px solid #ffe066; border-radius: 18px; padding: 12px 14px 10px;
+      font-size: clamp(16px, 3vw, 20px); font-weight: 800; line-height: 1.5; text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+    }
+    .tutBtns { display: flex; gap: 10px; justify-content: center; margin-top: 8px; }
+    .tutBtns button { font-size: 16px; font-weight: 800; border-radius: 999px; padding: 6px 20px; border: 0; }
+    #tutNext { color: #3a2400; background: linear-gradient(#ffe98a, #ffb627); box-shadow: 0 3px 0 #b86e00; }
+    #tutNext.hidden { display: none; }
+    #tutQuit { color: #7a6a50; background: transparent; border: 2px solid #c9b98a; }
+    @media (max-height: 480px) {
+      #tutBubble { font-size: 15px; padding: 8px 10px 6px; }
+      .tutBtns { margin-top: 4px; }
+      .tutBtns button { font-size: 14px; padding: 4px 16px; }
+    }
     .itemBtn.active { border-color: #ffe066; box-shadow: 0 0 14px #ffe066; }
     @keyframes blink { 50% { opacity: .3; } }
   </style>
@@ -238,6 +266,7 @@
       <button class="rankBtn medalBtn" id="medalBtn">🏅 メダル <span id="medalCount"></span></button>
       <button class="rankBtn makaiBtn" id="makaiBtn">👹 魔界 <span id="makaiInfo"></span></button>
       <button class="rankBtn homeBtn hidden" id="homeBtn">🌅 現世へ戻る</button>
+      <button class="rankBtn tutBtn" id="tutBtn">📖 チュートリアル</button>
     </div>
     <div class="wear"><canvas id="wearPreview" width="96" height="72"></canvas><span>着ている服：<b id="wearName"></b></span></div>
     <div class="bag" id="bagText"></div>
@@ -274,6 +303,14 @@
   </div>
   <div id="medalToast" class="toast"></div>
   <canvas id="fx"></canvas>
+  <!-- チュートリアルの案内：周りを暗くして、見せたい所を黄色の枠で囲む -->
+  <div id="tutLayer" class="hidden">
+    <div id="tutHole"></div>
+    <div id="tutBubble">
+      <div id="tutMsg"></div>
+      <div class="tutBtns"><button id="tutNext">つぎへ</button><button id="tutQuit">✕ やめる</button></div>
+    </div>
+  </div>
   <div id="hud" class="hidden">
     <div id="hudStars">★ 0</div>
     <!-- アイテムのボタン：右手の親指で押しやすい、右下の地面の所に横に並べる -->
