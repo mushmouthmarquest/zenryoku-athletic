@@ -68,7 +68,7 @@
     #apartMsg { min-height: 1.2em; color: #ffe066; font-size: 14px; }
     #apart.hidden { display: none; }
     #title .rankBtn.homeBtn { background: linear-gradient(#ffe98a, #ff9f43); color: #5a2a00; box-shadow: 0 4px 0 #b86e00, 0 0 18px rgba(255,220,120,.6); }
-    #title .rankBtn.hidden { display: none; }
+    #title .rankBtn.hidden, #title .btnRow button.hidden { display: none; }
     /* 魔界のホーム画面 */
     #title.makai { background: rgba(40, 0, 10, .5); }
     #title.makai h1 { color: #ff4a3a; text-shadow: 0 4px 0 #3a0008, 0 0 24px rgba(255,40,20,.8); }
@@ -167,6 +167,14 @@
       margin-top: 10px; font-size: clamp(16px, 3vw, 22px); font-weight: 800; color: #3a2400;
       background: linear-gradient(#ffe98a, #ffb627); border: 0; border-radius: 999px; padding: 10px 26px;
       box-shadow: 0 4px 0 #b86e00, 0 8px 16px rgba(0,0,0,.35);
+    }
+    #title .goal { font-size: clamp(13px, 2.4vw, 17px); font-weight: 800; color: #9ff7c0; min-height: 1em; }
+    #title .how.hidden { display: none; }
+    .tabs.hidden { display: none; }
+    #title button.fresh { position: relative; }
+    #title button.fresh::after {
+      content: 'NEW'; position: absolute; top: -8px; right: -6px; font-size: 11px; font-weight: 900; color: #fff;
+      background: #ff3d6e; border-radius: 999px; padding: 2px 7px; box-shadow: 0 2px 6px rgba(0,0,0,.4); animation: blink 1s infinite;
     }
     #title .bag { font-size: clamp(13px, 2.4vw, 17px); color: #fde7d9; min-height: 1em; }
     #shop {
@@ -308,6 +316,7 @@
     </div>
     <div class="wear"><canvas id="wearPreview" width="96" height="72"></canvas><span>着ている服：<b id="wearName"></b></span></div>
     <div class="bag" id="bagText"></div>
+    <div class="goal" id="nextGoal"></div>
     <div class="start" id="startText"></div>
     <div class="how" id="howText"></div>
   </div>

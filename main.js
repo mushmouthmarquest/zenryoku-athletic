@@ -1358,7 +1358,7 @@ function stepForest(dt) {
   G.forestMix = clamp(G.forestMix + (showing ? dt : -dt), 0, 1); // 1 秒かけて切りかわる
   switch (G.forest) {
     case 'land':
-      if (stage().forest && G.score >= G.nextForest && G.rocketT <= 0 && G.sea === 'land') {
+      if (stage().forest && G.feat.forest && G.score >= G.nextForest && G.rocketT <= 0 && G.sea === 'land') {
         G.forest = 'warn';
         G.kmText = '🌲 森に入るぞ！'; G.kmT = 1.4;
         sfx.leaves();
@@ -1562,6 +1562,7 @@ function boxHit(b, s) {
 }
 // 星を、泡と一緒に波の形に並べる
 function placeSeaStars(from, gap) {
+  if (!G.feat.stars) return;
   const n = 5, space = 30;
   const start = from + gap / 2 - ((n - 1) * space) / 2;
   if (start < from + 20) return;
@@ -1752,7 +1753,7 @@ function stepSea(dt) {
   const ahead = (m) => G.obs.some((o) => o.x + o.w > PX - m);
   switch (G.sea) {
     case 'land':
-      if (stage().sea && G.score >= G.nextSea && G.rocketT <= 0 && G.forest === 'land') {
+      if (stage().sea && G.feat.sea && G.score >= G.nextSea && G.rocketT <= 0 && G.forest === 'land') {
         G.sea = 'warn';
         G.kmText = '🌊 海だ！もぐるぞ！'; G.kmT = 1.4;
         sfx.waveWarn();
@@ -1860,6 +1861,7 @@ function star(x, y, r) {
 // ================= 集める星 =================
 // 障害物と障害物のすき間に、ジャンプの弧のように並べる（真ん中はジャンプしないと取れない）
 function placeStars(from, gap) {
+  if (!G.feat.stars) return; // 1 回遊ぶまでは星を出さない
   const n = 3 + Math.floor(Math.random() * 3);
   const space = 30;
   const start = from + gap / 2 - ((n - 1) * space) / 2;
@@ -1896,6 +1898,7 @@ function drawStars(time) {
 
 // トランポリンの上の、高い所に並ぶ星
 function placeHighStars(cx) {
+  if (!G.feat.stars) return;
   for (let i = 0; i < 5; i++) {
     const t = i / 4;
     G.stars.push({ x: cx + 40 + i * 34, y: GROUND - 150 - 60 * Math.sin(Math.PI * t), taken: false, t: 0 });
@@ -1905,7 +1908,7 @@ function placeHighStars(cx) {
 // ================= 落ちている電子機器 =================
 // 決めた点数を過ぎたら、次のすき間の真ん中に 1 個置く。置いたら true（そのすき間には星を並べない）
 function placeGadget(from, gap) {
-  if (!stage().gadgets || G.score < G.nextGadget || gap < 90) return false;
+  if (!stage().gadgets || !G.feat.gadgets || G.score < G.nextGadget || gap < 90) return false;
   const left = Object.keys(GADGETS).filter((k) => gadgets[k] < settings.gadgetGoal);
   let pool = left.length ? left : Object.keys(GADGETS); // 全部そろったら、おまけ
   if (pool.length > 1) pool = pool.filter((k) => k !== G.lastGadget); // 同じ種類が続かないように
@@ -1999,6 +2002,7 @@ function drawGadgets(time) {
 }
 
 function addStars(n) {
+  if (G.state === 'run' && !G.feat.stars) return;
   n *= G.starMul || 1; // 幸運の四つ葉で 2 倍
   wallet += n;
   G.runStars += n;
@@ -2161,6 +2165,7 @@ const G = {
   pressedItem: false, // この回でロケット・磁石・スロー時計を押したか（星のキャプテン用）
   // チュートリアルの段階：null（していない）/ tap / practice（ジャンプとスライディングの練習）/ free（自由に走る）
   //   / shop / items / skins / back / best / makai（ここからはホーム画面とお店の案内）
+  feat: {},       // この回で出ている物（星・海・森・電子機器）。startRun で決める
   tut: null,
   tutQueue: [],    // 練習でこれから来る障害物の種類
   tutObs: null,    // 今来ている練習の障害物
@@ -2194,6 +2199,7 @@ function startRun(stageId = G.home) {
   resetRun();
   G.state = 'run';
   titleEl.classList.add('hidden');
+  G.feat = { stars: unlocked('stars'), sea: unlocked('sea'), forest: unlocked('forest'), gadgets: unlocked('items3') };
   if (G.stage === 'tutorial') return; // 遊んだ回数に数えない・アイテムも使わない・ボタンも出さない
   counts.plays++; saveCounts();
   if (counts.plays >= 50) award('play50');
@@ -2330,7 +2336,7 @@ function backToTitle() {
   showTitle();
   const place = ranked ? rankPlace(G.score) : 0;
   if (place) openRankIn(place, G.score);
-  if (G.tut === 'free') setTutStep('shop'); // 次はお店の案内
+  if (G.tut === 'free') setTutStep(unlocked('shop') ? 'shop' : 'best'); // 次はお店の案内（お店がまだなら締めへ）
 }
 
 // ================= 操作 =================
@@ -2827,6 +2833,81 @@ const titleEl = document.getElementById('title');
 document.getElementById('titleText').textContent = settings.title;
 document.getElementById('subText').textContent = settings.subtitle;
 
+// ================= だんだん出てくる物 =================
+// 最初は走るだけ。遊んだ回数・現世のハイスコア・メダルで、ボタンやステージの物が少しずつ出てくる
+const UNLOCKS = [
+  { id: 'ranking', icon: '🏆', name: 'ランキング', plays: 1 },
+  { id: 'stars', icon: '⭐', name: '星', plays: 1 },
+  { id: 'shop', icon: '🛒', name: 'お店', plays: settings.unlockShop },
+  { id: 'medals', icon: '🏅', name: 'メダル', best: settings.unlockMedals },
+  { id: 'sea', icon: '🌊', name: '海', best: settings.unlockSea },
+  { id: 'items2', icon: '⏱️', name: 'スロー時計とジャンプ靴', best: settings.unlockItems2 },
+  { id: 'skins', icon: '👕', name: '着替え', best: settings.unlockSkins },
+  { id: 'forest', icon: '🌲', name: '森', best: settings.unlockForest },
+  { id: 'items3', icon: '🍀', name: '四つ葉・無敵スター・電子機器', best: settings.unlockItems3 },
+  { id: 'makai', icon: '👹', name: '魔界・ばくだん・ふしぎな箱', best: settings.unlockMakai },
+  { id: 'factory', icon: '🤖', name: 'ロボット工場', medals: settings.factoryMedals, after: 'makai' },
+  { id: 'apart', icon: '🏢', name: 'ロボットアパート', apart: true, after: 'factory' },
+];
+// アイテムがどの段階で出てくるか
+const ITEM_UNLOCK = { rocket: 'shop', shield: 'shop', magnet: 'shop', slow: 'items2', shoes: 'items2', clover: 'items3', star: 'items3', bomb: 'makai', box: 'makai' };
+function unlocked(id) {
+  const u = UNLOCKS.find((x) => x.id === id);
+  if (!u) return true;
+  if (u.plays && counts.plays < u.plays) return false;
+  if (u.best && G.best < u.best) return false;
+  if (u.medals && MEDALS.filter((m) => medals[m.id]).length < u.medals) return false;
+  if (u.apart && !apart.open) return false;
+  return true;
+}
+const seenUnlocks = new Set(loadJSON('run.seen', []));
+const freshBtns = new Set(); // 「NEW」の印を付けているボタン（押すと消える）
+const UNLOCK_BTN = { ranking: 'rankBtn', shop: 'shopBtn', medals: 'medalBtn', makai: 'makaiBtn', factory: 'factoryBtn', apart: 'apartBtn' };
+// ホームに戻った時：新しく出た物を帯で知らせて、次の目標を出す
+function checkUnlocks() {
+  const fresh = UNLOCKS.filter((u) => unlocked(u.id) && !seenUnlocks.has(u.id));
+  if (fresh.length) {
+    if (fresh.length >= 3) {
+      // 今までの記録で一度にたくさん出た時は、帯は 1 回にまとめる
+      toastQueue.push({ icon: '🔓', tier: 'gold', small: '🔓 NEW！', name: `${fresh.length} 個出てきた！` });
+    } else {
+      for (const u of fresh) toastQueue.push({ icon: u.icon, tier: 'gold', small: '🔓 NEW！', name: `${u.name}が出てきた！` });
+    }
+    if (!toastBusy) nextToast();
+    for (const u of fresh) { seenUnlocks.add(u.id); if (UNLOCK_BTN[u.id]) freshBtns.add(UNLOCK_BTN[u.id]); }
+    saveJSON('run.seen', [...seenUnlocks]);
+  }
+  // 次の目標（まだ出ていない一番前のもの。工場とアパートは、前の段階が出てから）
+  const next = UNLOCKS.find((u) => !unlocked(u.id) && (!u.after || unlocked(u.after)));
+  const goal = document.getElementById('nextGoal');
+  if (!next) { goal.textContent = ''; return; }
+  const what = `${next.icon} ${next.name}`;
+  goal.textContent = next.plays ? `🔓 あと ${next.plays - counts.plays} 回遊ぶと ${what} が出るよ`
+    : next.best ? `🔓 ハイスコア ${next.best} で ${what} が出るよ`
+    : next.medals ? `🔓 メダルを ${next.medals} 個集めると ${what} が出るよ`
+    : `🔓 工場で ${settings.apartScore} 点を取ると ${what} が出るよ`;
+}
+// ホームのボタンを、今いるホームと出ている物に合わせて出し入れする
+function updateHomeButtons() {
+  const normal = G.home === 'normal', makai = G.home === 'makai';
+  const show = (id, on) => {
+    const b = document.getElementById(id);
+    b.classList.toggle('hidden', !on);
+    b.classList.toggle('fresh', on && freshBtns.has(id));
+  };
+  show('rankBtn', normal && unlocked('ranking'));
+  show('shopBtn', unlocked('shop'));
+  show('medalBtn', unlocked('medals'));
+  show('makaiBtn', normal && unlocked('makai'));
+  show('factoryBtn', normal && unlocked('makai')); // 魔界が出たら、🔒 付きで見せる
+  show('apartBtn', !makai && (unlocked('factory') || apart.open));
+  show('homeBtn', !normal);
+  document.getElementById('howText').classList.toggle('hidden', counts.plays >= settings.unlockShop);
+  document.getElementById('tabSkins').parentElement.classList.toggle('hidden', !unlocked('skins'));
+}
+// ボタンを押したら NEW の印を消す
+for (const id of Object.values(UNLOCK_BTN)) document.getElementById(id).addEventListener('click', () => { freshBtns.delete(id); document.getElementById(id).classList.remove('fresh'); });
+
 // ================= ホーム画面（現世 / 魔界） =================
 const makaiBtn = document.getElementById('makaiBtn');
 const homeBtn = document.getElementById('homeBtn');
@@ -2891,6 +2972,8 @@ function showTitle() {
   document.getElementById('bestLabel').textContent = G.home === 'makai' ? '魔界のハイスコア' : G.home === 'factory' ? '工場のハイスコア' : 'ハイスコア';
   updateHomeTexts();
   updateShopTexts();
+  checkUnlocks();
+  updateHomeButtons();
   titleEl.classList.remove('hidden');
 }
 
@@ -2915,6 +2998,7 @@ let shopOpen = false;
 // お店のタブ（アイテム／着替え）
 let shopTab = 'items';
 function setTab(tab) {
+  if (tab === 'skins' && !unlocked('skins')) tab = 'items';
   shopTab = tab;
   document.getElementById('tabItems').classList.toggle('on', tab === 'items');
   document.getElementById('tabSkins').classList.toggle('on', tab === 'skins');
@@ -3077,6 +3161,7 @@ function updateShopTexts() {
   document.getElementById('titleStars').textContent = String(wallet);
   document.getElementById('shopStars').textContent = String(wallet);
   for (const it of ITEMS) {
+    it.card.style.display = unlocked(ITEM_UNLOCK[it.id]) ? '' : 'none'; // まだ出ていないアイテムは並べない
     it.card.classList.toggle('cant', wallet < it.price);
     it.card.querySelector('.have').textContent = it.instant ? 'すぐに開ける' : `持っている：${bag[it.id]} 個`;
   }
@@ -3233,7 +3318,7 @@ function nextToast() {
   toastEl.replaceChildren();
   const ic = document.createElement('span'); ic.className = 'medal ' + m.tier; ic.textContent = m.icon;
   const tx = document.createElement('span'); tx.className = 'tt';
-  const small = document.createElement('small'); small.textContent = 'メダル獲得！';
+  const small = document.createElement('small'); small.textContent = m.small || 'メダル獲得！';
   const big = document.createElement('b'); big.textContent = m.name;
   tx.append(small, big);
   toastEl.append(ic, tx);
@@ -3534,7 +3619,7 @@ function setTutStep(step) {
   G.tut = step;
   const g = TUT_GUIDE[step];
   tutMsg.innerHTML = g.text; // 中身はここで書いた決まった文だけ
-  tutNext.textContent = g.next || '';
+  tutNext.textContent = step === 'best' && !unlocked('makai') ? 'おわり' : g.next || '';
   tutNext.classList.toggle('hidden', !g.next);
   tutLayer.classList.remove('hidden');
   placeTut();
@@ -3569,9 +3654,9 @@ tutLayer.addEventListener('click', (e) => {
   if (e.clientX >= r.left - 8 && e.clientX <= r.right + 8 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8) g.el().click();
 });
 tutNext.addEventListener('click', () => {
-  if (G.tut === 'items') { setTab('skins'); setTutStep('skins'); }
+  if (G.tut === 'items') { if (unlocked('skins')) { setTab('skins'); setTutStep('skins'); } else setTutStep('back'); }
   else if (G.tut === 'skins') setTutStep('back');
-  else if (G.tut === 'best') setTutStep('makai');
+  else if (G.tut === 'best') { if (unlocked('makai')) setTutStep('makai'); else endTutorial(true); }
   else if (G.tut === 'makai') endTutorial(true);
 });
 document.getElementById('tutQuit').addEventListener('click', () => endTutorial(false));
